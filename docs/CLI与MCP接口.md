@@ -11,7 +11,7 @@
 | 命令 | 输入及含义 | 成功时返回 |
 | --- | --- | --- |
 | `devrelay discover` | 在局域网搜寻 3 秒 | 设备候选地址、名字、版本。空列表正常 |
-| `devrelay pair <host:port> --name laptop` | 选已发现地址或手填，也可传 `--fingerprint` 指定已核对指纹。一次性码只从标准输入读取 | 设备别名和已验证身份 |
+| `devrelay pair <host:port> --name legion` | 选已发现地址或手填，也可传 `--fingerprint` 指定已核对指纹。一次性码只从标准输入读取 | 设备别名和已验证身份 |
 | `devrelay devices` / `devrelay unpair <别名>` | 列出或撤销本地信任，Node 托盘也可撤销 | 设备或撤销结果 |
 | `devrelay status` | 无项目时查询设备，存在项目时附带项目状态 | 连接、资源、项目、最后确认批次、故障和恢复信息 |
 | `devrelay sync --dry-run` | 无活动会话也允许，读取映射与两端清单，不启动钩子或写入目标 | `plans` 按映射列出发送、创建、删除、改名和保护项，另附数量与计划字节数 |
@@ -20,7 +20,7 @@
 | `devrelay run [--timeout 秒] [--] 程序 [参数…]` | 在 Node 工作目录同步执行 | 标准输出、错误输出及原始退出码 |
 | `devrelay stop` | 停止该项目，允许重复调用 | 关闭原因、清理结果、是否已停止 |
 | `devrelay mcp` | 在本机提供 stdio MCP Server 给 Magpie | stdout 仅协议消息 |
-| `devrelay update-node [--package 路径]` | 默认读取程序旁的清单，也接受目录、ZIP、带配套清单的 EXE 或 JSON | 更新前后版本、检查结果与回滚状态 |
+| `devrelay update-node [--package 路径]` | 默认读取控制端同目录的 `DevRelayNode.exe`。可指定独立 EXE 或所在目录，也兼容旧版 ZIP 和 JSON 清单 | 更新前后版本、检查结果与回滚状态 |
 
 ### CLI 和 MCP 混用示例
 

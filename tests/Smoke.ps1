@@ -79,6 +79,11 @@ scope = "project"
     $device = $pair.Substring(5) | & $cli --json pair $address --name smoke --fingerprint $fingerprint |
         ConvertFrom-Json
     Assert-RelaySmoke ($LASTEXITCODE -eq 0 -and $device.fingerprint -ceq $fingerprint) '指纹配对'
+    $update = Invoke-RelaySmoke update-node
+    Assert-RelaySmoke ($update.state -eq 'unchanged' -and $update.sha256 -eq (Get-FileHash -LiteralPath $exe).Hash) '仅用两个 EXE 核对升级'
+    Set-Content -LiteralPath "$lab\DevRelayNode.json" -Value '{}'
+    $invalid = & $cli --json update-node --package $exe | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -ne 0 -and $invalid.error.code -eq 'INVALID_PACKAGE') '拒绝损坏的旧版清单'
     $config = @"
 version = 1
 device = "smoke"

@@ -6,7 +6,7 @@ fn sample(policy: Disconnect) -> Session {
 
     let project = Project {
         root:          "E:/project".into(),
-        device:        "laptop".into(),
+        device:        "legion".into(),
         test:          Test {
             remote_workdir:     "D:/work".into(),
             disconnect_policy:  policy,

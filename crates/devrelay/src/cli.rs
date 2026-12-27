@@ -63,7 +63,7 @@ enum Command {
         #[arg(required=true,num_args=1..,trailing_var_arg=true,allow_hyphen_values=true)]
         command:   Vec<String>,
     },
-    /// 向已配对设备推送执行端发行包
+    /// 向已配对设备推送执行端，默认使用同目录的 DevRelayNode.exe
     UpdateNode {
         #[arg(long)]
         package: Option<PathBuf>,
@@ -129,7 +129,7 @@ impl Args {
 
                 let source = match package {
                     Some(path) => std::path::absolute(path)?,
-                    None => std::env::current_exe()?.with_file_name(relay_protocol::update::MANIFEST),
+                    None => std::env::current_exe()?.with_file_name(relay_protocol::update::NAME),
                 };
 
                 Request::new("update", json!({"package":source}))

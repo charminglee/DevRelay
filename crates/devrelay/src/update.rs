@@ -16,7 +16,7 @@ use crate::controller::Controller;
 
 fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
 
-    let (metadata, bytes) = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+    let (manifest, bytes): (Manifest, _) = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
 
         let mut archive = ZipArchive::new(File::open(path)?)?;
 
@@ -24,7 +24,7 @@ fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
 
         let data = read_limited(archive.by_name(NAME)?, MAX_NODE)?;
 
-        (metadata, data)
+        (serde_json::from_slice(&metadata)?, data)
     } else {
 
         let dir = if path.is_dir() {
@@ -56,16 +56,22 @@ fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
             dir.join(NAME)
         };
 
-        (
-            read_limited(
-                File::open(&manifest).with_context(|| format!("读取 {}", manifest.display()))?,
-                65536,
-            )?,
-            read_limited(File::open(exe)?, MAX_NODE)?,
-        )
-    };
+        let bytes = read_limited(
+            File::open(&exe).with_context(|| format!("读取 {}", exe.display()))?,
+            MAX_NODE,
+        )?;
 
-    let manifest: Manifest = serde_json::from_slice(&metadata)?;
+        // 显式指定或随程序提供的旧版清单仍须通过校验。
+        let manifest = if manifest == path || manifest.try_exists()? {
+
+            serde_json::from_slice(&read_limited(File::open(&manifest)?, 65536)?)?
+        } else {
+
+            Manifest::from_executable(&bytes)?
+        };
+
+        (manifest, bytes)
+    };
 
     manifest.verify(&bytes)?;
 

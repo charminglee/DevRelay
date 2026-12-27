@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::path::Path;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use relay_core::PROTOCOL_MAJOR;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -20,6 +20,8 @@ pub const MAX_NODE: usize = 128 * 1024 * 1024;
 
 pub const MAINTENANCE: u32 = 1;
 
+const NODE_MARKER: &str = "DevRelayNode/win-x64/v1/";
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 
@@ -34,6 +36,42 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    pub fn from_executable(bytes: &[u8]) -> Result<Self> {
+
+        let mut versions = bytes
+            .windows(NODE_MARKER.len())
+            .enumerate()
+            .filter_map(|(offset, prefix)| {
+
+                if prefix != NODE_MARKER.as_bytes() {
+
+                    return None;
+                }
+
+                let rest = &bytes[offset + prefix.len()..];
+
+                let end = rest.iter().position(|&b| b == b'/')?;
+
+                let version = std::str::from_utf8(&rest[..end]).ok()?;
+
+                semver::Version::parse(version).ok()
+            });
+
+        let version = versions.next().context("找不到有效的执行端版本标记")?;
+
+        ensure!(versions.all(|other| other == version), "执行端版本标记冲突");
+
+        Ok(Self {
+            product:     "DevRelayNode".into(),
+            version:     version.to_string(),
+            target:      "windows-x86_64".into(),
+            protocol:    PROTOCOL_MAJOR,
+            maintenance: MAINTENANCE,
+            bytes:       bytes.len(),
+            sha256:      fingerprint(bytes),
+        })
+    }
+
     pub fn validate(&self) -> Result<()> {
 
         ensure!(
@@ -73,7 +111,7 @@ impl Manifest {
 
         ensure!(bytes.get(offset..offset + 6) == Some(b"PE\0\0\x64\x86"), "程序架构不符");
 
-        let marker = format!("DevRelayNode/win-x64/v1/{}/", self.version);
+        let marker = format!("{NODE_MARKER}{}/", self.version);
 
         ensure!(
             bytes.windows(marker.len()).any(|s| s == marker.as_bytes()),
