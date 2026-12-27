@@ -63,6 +63,11 @@ enum Command {
         #[arg(required=true,num_args=1..,trailing_var_arg=true,allow_hyphen_values=true)]
         command:   Vec<String>,
     },
+    /// 向已配对设备推送执行端发行包
+    UpdateNode {
+        #[arg(long)]
+        package: Option<PathBuf>,
+    },
     /// 停止当前项目的远程测试
     Stop,
     #[command(hide = true)]
@@ -120,6 +125,15 @@ impl Args {
                     "program":command[0],"args":&command[1..],"timeout_s":timeout,"map_paths":!raw_paths
                 }),
             ),
+            Command::UpdateNode { package } => {
+
+                let source = match package {
+                    Some(path) => std::path::absolute(path)?,
+                    None => std::env::current_exe()?.with_file_name(relay_protocol::update::MANIFEST),
+                };
+
+                Request::new("update", json!({"package":source}))
+            },
             Command::Stop => Request::new("stop", json!({})),
             Command::Daemon | Command::Mcp => unreachable!(),
         };
@@ -128,7 +142,11 @@ impl Args {
 
         if !matches!(
             self.cmd,
-            Command::Discover | Command::Pair { .. } | Command::Devices | Command::Unpair { .. }
+            Command::Discover
+                | Command::Pair { .. }
+                | Command::Devices
+                | Command::Unpair { .. }
+                | Command::UpdateNode { .. }
         ) {
 
             let root = match &self.project {

@@ -234,6 +234,7 @@ impl Controller {
     ) -> Result<Value> {
 
         match req.op.as_str() {
+            "update" => self.update(req, _cancel).await,
             "pair" => self.pair(req).await,
             "devices" => Ok(serde_json::to_value(&*self.devices.lock().unwrap())?),
             "discover" => Ok(serde_json::to_value(discovery::browse(Duration::from_secs(3)).await?)?),

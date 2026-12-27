@@ -5,6 +5,7 @@ mod ipc;
 mod mcp;
 mod session;
 mod sync;
+mod update;
 
 use clap::Parser;
 use relay_core::error::Fault;

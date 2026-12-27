@@ -1,6 +1,7 @@
 pub mod discovery;
 pub mod identity;
 pub mod transport;
+pub mod update;
 
 use anyhow::{Context, Result, ensure};
 use prost::Message;

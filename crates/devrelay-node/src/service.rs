@@ -18,12 +18,13 @@ use crate::journal::Journal;
 use crate::session::Sessions;
 
 pub struct Node {
-    pub shutdown: tokio_util::sync::CancellationToken,
-    pub home:     PathBuf,
-    pub id:       String,
-    pub access:   Mutex<Access>,
-    pub sessions: Sessions,
-    pub journal:  Journal,
+    pub maintenance: crate::update::Maintenance,
+    pub shutdown:    tokio_util::sync::CancellationToken,
+    pub home:        PathBuf,
+    pub id:          String,
+    pub access:      Mutex<Access>,
+    pub sessions:    Sessions,
+    pub journal:     Journal,
 }
 
 impl Node {
@@ -31,6 +32,7 @@ impl Node {
 
         Ok(Self {
             shutdown: tokio_util::sync::CancellationToken::new(),
+            maintenance: crate::update::Maintenance::default(),
             access: Mutex::new(Access::load(&home)?),
             sessions: Mutex::default(),
             journal: Journal::open(&home)?,
@@ -73,6 +75,11 @@ impl Node {
 
         let denied = || Fault::new("UNAUTHORIZED", "auth", "该控制端未获授权");
 
+        if request.op == "health" && peer == self.id {
+
+            return self.version();
+        }
+
         if request.op == "pair" {
 
             self.access
@@ -93,7 +100,7 @@ impl Node {
                     Fault::new("INCOMPATIBLE", "hello", "协议主版本不兼容")
                 );
 
-                Ok(json!({"major":PROTOCOL_MAJOR,"version":VERSION,"fingerprint":self.id}))
+                self.version()
             },
             "status" => {
 
@@ -130,7 +137,7 @@ impl Node {
 
                 Ok(
                     json!({"device":std::env::var("COMPUTERNAME")?,"fingerprint":self.id,"version":VERSION,"online":true,
-                    "sampled_at":relay_core::now(),"resources":resources,"active_projects":active,"last":last,
+                    "sampled_at":relay_core::now(),"resources":resources,"active_projects":active,"last":last,"last_update":crate::update::last(&self.home)?,
                     "project":project.map(|s|s.status()),"projects":sessions.iter().filter(|s|s.peer==peer&&s.active()).map(|s|s.status()).collect::<Vec<_>>()}),
                 )
             },
@@ -141,7 +148,19 @@ impl Node {
                 Ok(json!({"revoked":true}))
             },
             "list_servers" => self.registered(peer, request),
-            "begin" => self.begin(peer, request),
+            "update_status" => self.update_status(),
+            "update" => self.update(peer, request, _input, _tx).await,
+            "begin" => {
+
+                let gate = self.maintenance.switching.lock().unwrap();
+
+                ensure!(
+                    !*gate && crate::update::pending(&self.home)?.is_none(),
+                    Fault::new("BUSY", "begin", "正在更新，无法开始测试")
+                );
+
+                self.begin(peer, request)
+            },
             "inspect" => self.journal.inspect(peer, request.arg("target")?),
             "last" => Ok(json!({"last":self.journal.last(peer,&request.root)?})),
             "preview" | "sync" => self.sync(peer, request, _input, _tx).await,

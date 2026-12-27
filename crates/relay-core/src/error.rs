@@ -11,6 +11,8 @@ pub struct Fault {
     pub retryable:  bool,
     pub outcome:    String,
     pub request_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details:    Option<Box<serde_json::Value>>,
 }
 
 impl Fault {
@@ -23,11 +25,13 @@ impl Fault {
             retryable:  matches!(code, "UNAVAILABLE" | "SYNC_BLOCKED" | "SYNC_UNSTABLE" | "BUSY"),
             outcome:    match code {
                 "OUTCOME_UNKNOWN" => "unknown",
-                "CANCELLED" | "TIMEOUT" | "HOOK_FAILED" | "COMMAND_FAILED" | "CLEANUP_FAILED" => "failed",
+                "CANCELLED" | "TIMEOUT" | "HOOK_FAILED" | "COMMAND_FAILED" | "CLEANUP_FAILED" | "UPDATE_FAILED"
+                | "MCP_PROTOCOL" => "failed",
                 _ => "not_started",
             }
             .into(),
             request_id: String::new(),
+            details:    None,
         }
     }
 
@@ -49,7 +53,7 @@ impl Fault {
     pub fn exit_code(&self) -> i32 {
 
         match self.code.as_str() {
-            "CONFIG" | "INVALID_ARGUMENT" => 2,
+            "CONFIG" | "INVALID_ARGUMENT" | "INVALID_PACKAGE" => 2,
             "UNAVAILABLE" | "UNAUTHORIZED" | "IDENTITY_MISMATCH" | "INCOMPATIBLE" => 3,
             "NO_ACTIVE_TEST" | "STALE_SESSION" | "BUSY" | "SYNC_BLOCKED" | "SYNC_UNSTABLE" | "SESSION" => 4,
             "TIMEOUT" => 124,

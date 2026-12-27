@@ -12,6 +12,7 @@ mod session;
 mod sse;
 mod sync;
 mod tray;
+mod update;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -39,6 +40,12 @@ struct Options {
     console:      bool,
     #[arg(long, requires = "console")]
     pair:         bool,
+    #[arg(long, hide = true)]
+    apply_update: Option<String>,
+    #[arg(long, hide = true, requires = "apply_update")]
+    recover:      bool,
+    #[arg(long, hide = true)]
+    activation:   Option<String>,
 }
 
 #[tokio::main(worker_threads = 4)]
@@ -60,7 +67,7 @@ async fn main() -> Result<()> {
 
     let opts = Options::parse();
 
-    let console = opts.console;
+    let console = opts.console || opts.apply_update.is_some() || opts.activation.is_some();
 
     let result = run(opts).await;
 
@@ -78,7 +85,33 @@ async fn run(opts: Options) -> Result<()> {
 
     let home = home(true)?;
 
+    if let Some(id) = opts.apply_update.as_deref() {
+
+        let result = update::apply(&home, id, opts.recover).await;
+
+        if let Err(e) = &result {
+
+            let _ = storage::audit(&home, &format!("update error {e:#}"));
+        }
+
+        return result;
+    }
+
     let _lock = storage::lock(&home.join("instance.lock"))?;
+
+    let pending = update::pending(&home)?;
+
+    if let Some(id) = opts.activation.as_deref() {
+
+        anyhow::ensure!(pending.as_deref() == Some(id), "更新标识已失效");
+    } else if let Some(id) = pending.as_deref() {
+
+        let guard = storage::lock(&home.join("update.lock")).context("正在更新，请稍后再试")?;
+
+        drop(guard);
+
+        return update::recover(&home, id);
+    }
 
     let config = config::Config::load(&home)?;
 
@@ -95,6 +128,12 @@ async fn run(opts: Options) -> Result<()> {
     let address = listener.local_addr()?;
 
     let node = Arc::new(Node::new(home, identity.id())?);
+
+    let _ = node.maintenance.mode.set(update::Mode {
+        address,
+        console: opts.console,
+        no_discovery: opts.no_discovery,
+    });
 
     let _announce = if config.node.discovery && !opts.no_discovery && !address.ip().is_loopback() {
 
@@ -120,7 +159,10 @@ async fn run(opts: Options) -> Result<()> {
 
     let gate = node.clone();
 
-    let incoming = transport::incoming(listener, identity, move |id| gate.access.lock().unwrap().allowed(id));
+    let incoming = transport::incoming(listener, identity, move |id| {
+
+        id == gate.id || gate.access.lock().unwrap().allowed(id)
+    });
 
     node.log(&format!("listen {address}"));
 
