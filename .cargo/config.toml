@@ -1,0 +1,3 @@
+[build]
+target-dir = "build"
+jobs = 6

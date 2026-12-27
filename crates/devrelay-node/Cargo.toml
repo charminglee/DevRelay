@@ -1,0 +1,31 @@
+[package]
+name = "devrelay-node"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "DevRelayNode"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+relay-core.workspace = true
+relay-protocol.workspace = true
+relay-sync.workspace = true
+relay-windows.workspace = true
+base64.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+uuid.workspace = true
+rmcp.workspace = true
+reqwest.workspace = true
+ring.workspace = true
+windows-sys.workspace = true
+rusqlite.workspace = true

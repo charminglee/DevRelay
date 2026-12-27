@@ -1,0 +1,29 @@
+[package]
+name = "relay-protocol"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+relay-core.workspace = true
+relay-windows.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+prost.workspace = true
+tokio.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+tokio-stream.workspace = true
+tokio-rustls.workspace = true
+rustls.workspace = true
+rcgen.workspace = true
+ring.workspace = true
+mdns-sd.workspace = true
+hyper-util.workspace = true
+tower.workspace = true
+
+[build-dependencies]
+tonic-prost-build = "0.14"
+protoc-bin-vendored-win32 = "3"

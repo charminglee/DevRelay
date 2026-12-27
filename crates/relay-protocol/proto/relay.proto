@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package devrelay.v1;
+
+service Relay {
+  rpc Exchange(stream Frame) returns (stream Frame);
+}
+
+message Frame {
+  string kind = 1;
+  bytes data = 2;
+}

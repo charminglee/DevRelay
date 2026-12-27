@@ -1,0 +1,150 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Result, ensure};
+use relay_core::error::Fault;
+use relay_core::{PROTOCOL_MAJOR, Request, VERSION, storage};
+use relay_protocol::identity::fingerprint;
+use relay_protocol::rpc::relay_server::Relay;
+use relay_protocol::{Frame, Output, finish};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{Response, Status, Streaming};
+
+use crate::access::Access;
+
+pub struct Node {
+    pub home:   PathBuf,
+    pub id:     String,
+    pub access: Mutex<Access>,
+}
+
+impl Node {
+    pub fn new(home: PathBuf, id: String) -> Result<Self> {
+
+        Ok(Self {
+            access: Mutex::new(Access::load(&home)?),
+            home,
+            id,
+        })
+    }
+
+    pub fn log(&self, line: &str) {
+
+        let _ = storage::audit(&self.home, line);
+    }
+
+    async fn handle(
+        &self,
+        peer: &str,
+        request: &Request,
+        _input: &mut Streaming<Frame>,
+        _tx: &Output,
+    ) -> Result<Value> {
+
+        let denied = || Fault::new("UNAUTHORIZED", "auth", "该控制端未获授权");
+
+        if request.op == "pair" {
+
+            self.access
+                .lock()
+                .unwrap()
+                .pair(&self.home, peer, request.arg("code")?)?;
+
+            return Ok(json!({"fingerprint":self.id,"version":VERSION}));
+        }
+
+        ensure!(self.access.lock().unwrap().known(peer), denied());
+
+        match request.op.as_str() {
+            "hello" => {
+
+                ensure!(
+                    request.args["major"] == PROTOCOL_MAJOR,
+                    Fault::new("INCOMPATIBLE", "hello", "协议主版本不兼容")
+                );
+
+                Ok(json!({"major":PROTOCOL_MAJOR,"version":VERSION,"fingerprint":self.id}))
+            },
+            "status" => Ok(
+                json!({"device":std::env::var("COMPUTERNAME")?,"fingerprint":self.id,"version":VERSION,"online":true}),
+            ),
+            "unpair" => {
+
+                self.access.lock().unwrap().revoke(&self.home, peer)?;
+
+                Ok(json!({"revoked":true}))
+            },
+            _ => Err(Fault::new("INVALID_ARGUMENT", "dispatch", "不支持的操作").into()),
+        }
+    }
+
+    async fn serve(&self, peer: &str, mut input: Streaming<Frame>, tx: &Output, id: &mut String) -> Result<()> {
+
+        let first = tokio::time::timeout(Duration::from_secs(10), input.message())
+            .await??
+            .ok_or_else(|| Status::invalid_argument("缺少请求"))?;
+
+        ensure!(first.kind == "request", "无效请求");
+
+        let req: Request = first.decode_json()?;
+
+        ensure!(
+            req.id.len() == 32 && req.id.bytes().all(|c| c.is_ascii_hexdigit()),
+            "请求标识无效"
+        );
+
+        *id = req.id.clone();
+
+        let result = self.handle(peer, &req, &mut input, tx).await?;
+
+        if !matches!(req.op.as_str(), "hello" | "heartbeat" | "status") {
+
+            self.log(&format!("{} {} peer={} completed", req.id, req.op, &peer[..12]));
+        }
+
+        finish(tx, &result).await
+    }
+}
+
+pub struct Endpoint(pub Arc<Node>);
+
+#[tonic::async_trait]
+
+impl Relay for Endpoint {
+    type ExchangeStream = ReceiverStream<Result<Frame, Status>>;
+
+    async fn exchange(
+        &self,
+        request: tonic::Request<Streaming<Frame>>,
+    ) -> Result<Response<Self::ExchangeStream>, Status> {
+
+        let certs = request
+            .peer_certs()
+            .ok_or_else(|| Status::unauthenticated("缺少证书"))?;
+
+        let peer = fingerprint(certs.first().ok_or_else(|| Status::unauthenticated("无效证书"))?);
+
+        let (tx, rx) = mpsc::channel(8);
+
+        let node = self.0.clone();
+
+        tokio::spawn(async move {
+
+            let mut id = String::new();
+
+            if let Err(e) = node.serve(&peer, request.into_inner(), &tx, &mut id).await {
+
+                let fault = Fault::wrap(&e, "NODE_ERROR", "node", &id);
+
+                node.log(&format!("{} {} {}", id, fault.stage, fault.code));
+
+                let _ = tx.send(Ok(Frame::error(&fault))).await;
+            }
+        });
+
+        Ok(Response::new(ReceiverStream::new(rx)))
+    }
+}
