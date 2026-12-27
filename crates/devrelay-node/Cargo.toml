@@ -29,3 +29,4 @@ reqwest.workspace = true
 ring.workspace = true
 windows-sys.workspace = true
 rusqlite.workspace = true
+process-wrap = { version = "11.1", features = ["tokio1"] }

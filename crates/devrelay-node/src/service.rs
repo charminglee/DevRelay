@@ -14,11 +14,15 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Response, Status, Streaming};
 
 use crate::access::Access;
+use crate::journal::Journal;
+use crate::session::Sessions;
 
 pub struct Node {
-    pub home:   PathBuf,
-    pub id:     String,
-    pub access: Mutex<Access>,
+    pub home:     PathBuf,
+    pub id:       String,
+    pub access:   Mutex<Access>,
+    pub sessions: Sessions,
+    pub journal:  Journal,
 }
 
 impl Node {
@@ -26,6 +30,8 @@ impl Node {
 
         Ok(Self {
             access: Mutex::new(Access::load(&home)?),
+            sessions: Mutex::default(),
+            journal: Journal::open(&home)?,
             home,
             id,
         })
@@ -69,15 +75,23 @@ impl Node {
                 Ok(json!({"major":PROTOCOL_MAJOR,"version":VERSION,"fingerprint":self.id}))
             },
             "status" => Ok(
-                json!({"device":std::env::var("COMPUTERNAME")?,"fingerprint":self.id,"version":VERSION,"online":true}),
+                json!({"device":std::env::var("COMPUTERNAME")?,"fingerprint":self.id,"version":VERSION,"online":true,"projects":self.sessions().into_iter().filter(|s|s.peer==peer&&s.active()).map(|s|s.status()).collect::<Vec<_>>()}),
             ),
             "unpair" => {
 
                 self.access.lock().unwrap().revoke(&self.home, peer)?;
 
+                for s in self.sessions().into_iter().filter(|s| s.peer == peer && s.active()) {
+
+                    s.end(self, "unpair").await?;
+                }
+
                 Ok(json!({"revoked":true}))
             },
-            _ => Err(Fault::new("INVALID_ARGUMENT", "dispatch", "不支持的操作").into()),
+            "begin" => self.begin(peer, request),
+            "inspect" => self.journal.inspect(peer, request.arg("target")?),
+            "last" => Ok(json!({"last":self.journal.last(peer,&request.root)?})),
+            _ => self.session_op(peer, request, _tx).await,
         }
     }
 
@@ -98,7 +112,29 @@ impl Node {
 
         *id = req.id.clone();
 
-        let result = self.handle(peer, &req, &mut input, tx).await?;
+        let mutating = matches!(
+            req.op.as_str(),
+            "begin" | "ready" | "run" | "call_tool" | "stop" | "sync" | "update"
+        );
+
+        if mutating {
+
+            ensure!(
+                self.access.lock().unwrap().known(peer),
+                Fault::new("UNAUTHORIZED", "auth", "未授权")
+            );
+
+            self.journal.claim(peer, &req)?;
+        }
+
+        let result = self.handle(peer, &req, &mut input, tx).await;
+
+        if mutating {
+
+            self.journal.complete(peer, &req, &result)?;
+        }
+
+        let result = result?;
 
         if !matches!(req.op.as_str(), "hello" | "heartbeat" | "status") {
 

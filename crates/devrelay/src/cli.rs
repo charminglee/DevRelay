@@ -16,7 +16,7 @@ use crate::ipc;
 #[command(name = "devrelay", version, about = "在配对的笔记本上运行项目测试")]
 
 pub struct Args {
-    #[arg(long, global = true, help = "输出 JSON。run 使用逐行事件")]
+    #[arg(long, help = "输出 JSON。run 使用逐行事件")]
     pub json: bool,
     #[arg(long, help = "台式机项目根目录")]
     project:  Option<PathBuf>,

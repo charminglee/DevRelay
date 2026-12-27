@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use relay_core::error::{Fault, Stage};
 use relay_core::{PROTOCOL_MAJOR, Request, config, storage};
 use relay_protocol::identity::{Device, Devices, Identity};
@@ -15,10 +15,11 @@ use tokio_util::sync::CancellationToken;
 use tonic::transport::Channel;
 
 pub struct Controller {
-    pub home: PathBuf,
-    local:    Arc<Identity>,
-    devices:  Mutex<Devices>,
-    channels: Mutex<BTreeMap<String, Channel>>,
+    pub home:     PathBuf,
+    pub projects: crate::session::Projects,
+    local:        Arc<Identity>,
+    devices:      Mutex<Devices>,
+    channels:     Mutex<BTreeMap<String, Channel>>,
 }
 
 impl Controller {
@@ -28,13 +29,14 @@ impl Controller {
 
         Ok(Self {
             local: Identity::load(&home)?,
+            projects: crate::session::Projects::load(&home)?,
             devices: Mutex::new(devices),
             channels: Mutex::new(BTreeMap::new()),
             home,
         })
     }
 
-    fn device(&self, name: &str) -> Result<(String, Device)> {
+    pub fn device(&self, name: &str) -> Result<(String, Device)> {
 
         let fallback = if name.is_empty() {
 
@@ -153,7 +155,7 @@ impl Controller {
         Ok(())
     }
 
-    async fn channel(&self, name: &str, device: &Device) -> Result<Channel> {
+    pub async fn channel(&self, name: &str, device: &Device) -> Result<Channel> {
 
         let known = self.channels.lock().unwrap().get(&device.fingerprint).cloned();
 
@@ -246,6 +248,8 @@ impl Controller {
 
                 self.save(&name, None)?;
 
+                self.projects.release_device(&self.home, &d.fingerprint)?;
+
                 self.channels.lock().unwrap().remove(&d.fingerprint);
 
                 Ok(json!({"local_removed":true,"remote_revoked":revoked}))
@@ -268,7 +272,7 @@ impl Controller {
 
                 Ok(value)
             },
-            _ => bail!("未知操作 {}", req.op),
+            _ => self.project_op(req, _output, _cancel).await,
         }
     }
 }

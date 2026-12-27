@@ -1,6 +1,7 @@
 mod cli;
 mod controller;
 mod ipc;
+mod session;
 
 use clap::Parser;
 use relay_core::error::Fault;

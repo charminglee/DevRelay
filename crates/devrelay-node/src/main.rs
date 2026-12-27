@@ -1,6 +1,9 @@
 mod access;
+mod command;
 mod config;
+mod journal;
 mod service;
+mod session;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -77,6 +80,8 @@ async fn main() -> Result<()> {
             println!("PAIR {}", node.access.lock().unwrap().open()?);
         }
     }
+
+    tokio::spawn(node.clone().reap());
 
     let gate = node.clone();
 

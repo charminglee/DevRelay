@@ -98,6 +98,8 @@ pub async fn serve(home: PathBuf) -> Result<()> {
 
     let state = Arc::new(Controller::new(home)?);
 
+    tokio::spawn(Controller::monitor(Arc::downgrade(&state)));
+
     let mut last = Instant::now();
 
     loop {
@@ -116,7 +118,7 @@ pub async fn serve(home: PathBuf) -> Result<()> {
                 });
             },
             _=sleep(Duration::from_secs(5))=>{
-                if last.elapsed()>=Duration::from_secs(300)&&Arc::strong_count(&state)==1{break;}
+                if last.elapsed()>=Duration::from_secs(300)&&Arc::strong_count(&state)==1&&state.projects.empty(){break;}
             },
         }
     }
