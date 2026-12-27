@@ -347,6 +347,31 @@ impl Controller {
 
         if req.op == "start" {
 
+            // 同一代次始终使用开始时的设备与映射，项目文件可能已被修改或移除。
+            if let Some(active) = &existing {
+
+                let channel = self.session_channel(active).await?;
+
+                let probe = active.request("heartbeat", json!({}));
+
+                match call(channel, &probe).await {
+                    Ok(mut info) if matches!(info["state"].as_str(), Some("ready" | "blocked")) => {
+
+                        info["reused"] = json!(true);
+
+                        return Ok(info);
+                    },
+                    Ok(info) if matches!(info["state"].as_str(), Some("closed" | "cleanup_failed")) => {},
+                    Ok(_) => return Err(Fault::new("BUSY", "start", "已有测试正在准备或停止，请先检查状态").into()),
+                    Err(e)
+                        if e.downcast_ref::<Fault>()
+                            .is_some_and(|f| matches!(f.code.as_str(), "STALE_SESSION" | "NO_ACTIVE_TEST")) => {},
+                    Err(e) => return Err(e),
+                }
+
+                self.projects.save(&self.home, &root, None)?;
+            }
+
             return self.start(req, &root, &output, cancel).await;
         }
 

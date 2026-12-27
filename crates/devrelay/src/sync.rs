@@ -101,11 +101,28 @@ async fn transmit(project: &Project, channel: Channel, r: &Request, cancel: &Can
 impl Controller {
     pub async fn preview(&self, request: &Request) -> Result<Value> {
 
-        let project = Project::load(&self.home, Path::new(&request.root), &request.device)?;
+        let path = Path::new(&request.root);
 
-        let (name, d) = self.device(&project.device)?;
+        let (project, channel) = if let Some(active) = self.projects.session(&key(path)) {
 
-        let channel = self.channel(&name, &d).await.stage("UNAVAILABLE", "connect")?;
+            ensure!(
+                request.device.is_empty() || request.device == active.project.device,
+                "运行期间不能更换设备"
+            );
+
+            let channel = self.session_channel(&active).await?;
+
+            (active.project, channel)
+        } else {
+
+            let project = Project::load(&self.home, path, &request.device)?;
+
+            let (name, d) = self.device(&project.device)?;
+
+            let channel = self.channel(&name, &d).await.stage("UNAVAILABLE", "connect")?;
+
+            (project, channel)
+        };
 
         let r = Request::new("preview", serde_json::to_value(&project)?);
 

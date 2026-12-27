@@ -78,9 +78,13 @@ exclude = ["cache/"]
     $session = Invoke-RelaySmoke start
     Assert-RelaySmoke ($session.state -eq 'ready' -and $session.sync.deletions -eq 1 -and
         !(Test-Path -LiteralPath "$work\src\extra") -and (Test-Path -LiteralPath "$work\src\cache\keep")) '整目录覆盖与排除项'
-    $again = Invoke-RelaySmoke start
+    $again = & $cli --json --project $project.ToUpperInvariant() start | ConvertFrom-Json
     Assert-RelaySmoke ($again.reused -and $again.epoch -eq $session.epoch -and (Invoke-RelaySmoke sync).bytes -eq 0) '复用与零字节增量'
 
+    Set-Content -LiteralPath "$project\devrelay.toml" -Value $config.Replace('"smoke"', '"other"')
+    Assert-RelaySmoke ((Invoke-RelaySmoke start).epoch -eq $session.epoch -and
+        (Invoke-RelaySmoke sync --dry-run).bytes -eq 0) '更改配置后继续复用原会话和预览范围'
+    Remove-Item -LiteralPath "$project\devrelay.toml"
     [IO.File]::WriteAllText($source, 'other')
     $out = & $cli --project $project run pwsh -NoProfile -NonInteractive -Command 'Get-Content .\src\main.lua; exit 37'
     Assert-RelaySmoke ($LASTEXITCODE -eq 37 -and $out -ceq 'other') '保存后立即读取与原始退出码'
