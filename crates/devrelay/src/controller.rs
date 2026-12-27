@@ -318,6 +318,25 @@ impl Controller {
 
                 value["sync_error"] = json!(self.projects.last_error(&root));
 
+                if !value["sync_error"].is_null() && value["project"]["state"] == "ready" {
+
+                    value["project"]["state"] = json!("blocked");
+
+                    if let Some(projects) = value["projects"].as_array_mut() {
+
+                        for project in projects {
+
+                            if project["root"]
+                                .as_str()
+                                .is_some_and(|path| config::key(std::path::Path::new(path)) == root)
+                            {
+
+                                project["state"] = json!("blocked");
+                            }
+                        }
+                    }
+                }
+
                 Ok(value)
             },
             "sync" if req.args["dry_run"] == true => self.preview(req).await,

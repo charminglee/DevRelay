@@ -146,12 +146,16 @@ pub async fn execute(run: &Run, dir: &Path, tx: Option<&Output>, cancel: &Cancel
 
     if tx.is_none() && exit != 0 {
 
-        return Err(Fault::new(
-            "HOOK_FAILED",
-            "hook",
-            format!("脚本退出码 {exit}，{}", String::from_utf8_lossy(&stderr)),
-        )
-        .into());
+        let mut detail = format!("脚本退出码 {exit}");
+
+        let output = String::from_utf8_lossy(&stderr);
+
+        if !output.trim().is_empty() {
+
+            detail.push_str(&format!("，{}", output.trim()));
+        }
+
+        return Err(Fault::new("HOOK_FAILED", "hook", detail).into());
     }
 
     Ok(json!({"kind":"exit","exit_code":exit,"duration_ms":begin.elapsed().as_millis(),"output_complete":complete}))

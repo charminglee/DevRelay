@@ -208,6 +208,8 @@ impl Controller {
 
         let mut dirty = true;
 
+        let mut logged = None;
+
         loop {
 
             tokio::select! {
@@ -236,6 +238,7 @@ impl Controller {
 
             let request = Request {
                 root: active.project.root.to_string_lossy().into_owned(),
+                epoch: active.epoch.clone(),
                 ..Request::new("watch", json!({}))
             };
 
@@ -248,6 +251,8 @@ impl Controller {
 
                     dirty = false;
 
+                    logged = None;
+
                     state.projects.watch_error(&root, "");
                 },
                 Err(e) => {
@@ -256,7 +261,17 @@ impl Controller {
 
                     state.projects.watch_error(&root, &message);
 
-                    let _ = storage::audit(&state.home, &format!("{} sync blocked", active.epoch));
+                    if logged.as_ref() != Some(&message) {
+
+                        let _ = storage::audit(&state.home, &format!("{} sync blocked", active.epoch));
+
+                        logged = Some(message);
+                    }
+
+                    if active.project.mapping.iter().any(|m| m.sync && !m.local.is_dir()) {
+
+                        break;
+                    }
 
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 },

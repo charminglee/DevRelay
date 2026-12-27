@@ -285,9 +285,24 @@ impl Controller {
 
                 let stop = active.request("stop", json!({}));
 
-                if call(channel, &stop).await.is_ok() {
+                match call(channel, &stop).await {
+                    Ok(_) => self.projects.save(&self.home, root, None)?,
+                    Err(cleanup) => {
 
-                    self.projects.save(&self.home, root, None)?;
+                        if cleanup
+                            .downcast_ref::<Fault>()
+                            .is_some_and(|f| f.code == "CLEANUP_FAILED")
+                        {
+
+                            self.projects.save(&self.home, root, None)?;
+                        }
+
+                        let mut fault = Fault::wrap(&e, "SESSION", "start", &req.id);
+
+                        fault.message.push_str(&format!("。收尾未成功 {cleanup:#}"));
+
+                        return Err(fault.into());
+                    },
                 }
 
                 Err(e)
@@ -312,7 +327,17 @@ impl Controller {
 
         let existing = self.projects.session(&root);
 
+        ensure!(
+            !cancel.is_cancelled(),
+            Fault::new("CANCELLED", "dispatch", "操作已取消")
+        );
+
         if let Some(active) = &existing {
+
+            ensure!(
+                req.epoch.is_empty() || req.epoch == active.epoch,
+                Fault::new("STALE_SESSION", "watch", "已切换到其他会话")
+            );
 
             ensure!(
                 req.device.is_empty() || req.device == active.project.device,
@@ -377,7 +402,21 @@ impl Controller {
 
         if req.op == "stop" {
 
-            let value = call(channel, &r).await.stage("OUTCOME_UNKNOWN", "stop")?;
+            let value = match call(channel, &r).await.stage("OUTCOME_UNKNOWN", "stop") {
+                Ok(v) => v,
+                Err(e) => {
+
+                    if e.downcast_ref::<Fault>().is_some_and(|f| {
+
+                        matches!(f.code.as_str(), "CLEANUP_FAILED" | "STALE_SESSION" | "NO_ACTIVE_TEST")
+                    }) {
+
+                        self.projects.save(&self.home, &root, None)?;
+                    }
+
+                    return Err(e);
+                },
+            };
 
             if value["state"] == "closed" || value["state"] == "cleanup_failed" {
 
@@ -406,60 +445,173 @@ impl Controller {
             r.args = serde_json::to_value(run)?;
         }
 
+        ensure!(
+            !cancel.is_cancelled(),
+            Fault::new("CANCELLED", "dispatch", "操作已取消")
+        );
+
         drop(lock);
 
-        forward(channel, &r, &output, cancel).await
+        let result = forward(channel.clone(), &r, &output, cancel).await;
+
+        match result {
+            Err(e)
+                if matches!(r.op.as_str(), "run" | "call_tool")
+                    && e.downcast_ref::<Fault>().is_some_and(|f| f.code == "OUTCOME_UNKNOWN") =>
+            {
+
+                let inspect = Request::new("inspect", json!({"target":r.id}));
+
+                if let Ok(Ok(known)) = timeout(Duration::from_secs(5), call(channel, &inspect)).await {
+
+                    if r.op == "run" && known["state"] == "completed" && known["exit_code"].is_i64() {
+
+                        return Ok(
+                            json!({"kind":"exit","exit_code":known["exit_code"],"duration_ms":known["duration_ms"],
+                            "output_complete":false,"recovered":true}),
+                        );
+                    }
+
+                    let mut fault = Fault::wrap(&e, "OUTCOME_UNKNOWN", "receive", &r.id);
+
+                    fault.details = Some(Box::new(known));
+
+                    return Err(fault.into());
+                }
+
+                Err(e)
+            },
+            other => other,
+        }
     }
 
     pub async fn monitor(weak: Weak<Self>) {
 
+        let mut workers = BTreeMap::<(String, String), tokio::task::JoinHandle<()>>::new();
+
         loop {
 
-            sleep(Duration::from_secs(5)).await;
+            sleep(Duration::from_secs(1)).await;
 
             let Some(state) = weak.upgrade() else {
 
                 break;
             };
 
+            workers.retain(|_, task| !task.is_finished());
+
             let sessions = state.projects.active.lock().unwrap().clone();
 
             for (root, session) in sessions {
 
-                let state = state.clone();
-
-                tokio::spawn(async move {
-
-                    let heartbeat = session.request("heartbeat", json!({}));
-
-                    let result = async {
-
-                        let channel = state.session_channel(&session).await?;
-
-                        call(channel, &heartbeat).await
-                    }
-                    .await;
-
-                    let ended = match result {
-                        Ok(v) => v["state"] == "closed" || v["state"] == "cleanup_failed",
-                        Err(e) => e
-                            .downcast_ref::<Fault>()
-                            .is_some_and(|f| matches!(f.code.as_str(), "STALE_SESSION" | "NO_ACTIVE_TEST")),
-                    };
-
-                    if ended {
-
-                        let gate = state.projects.gate(&root);
-
-                        let _guard = gate.lock().await;
-
-                        if state.projects.session(&root).is_some_and(|s| s.epoch == session.epoch) {
-
-                            let _ = state.projects.save(&state.home, &root, None);
-                        }
-                    }
-                });
+                workers
+                    .entry((root.clone(), session.epoch.clone()))
+                    .or_insert_with(|| tokio::spawn(Self::heartbeat(weak.clone(), root, session)));
             }
+        }
+    }
+
+    async fn heartbeat(weak: Weak<Self>, root: String, session: Active) {
+
+        let mut attempts = 0u32;
+
+        loop {
+
+            let Some(state) = weak.upgrade() else {
+
+                break;
+            };
+
+            if !state.projects.session(&root).is_some_and(|s| s.epoch == session.epoch) {
+
+                break;
+            }
+
+            let heartbeat = session.request("heartbeat", json!({}));
+
+            let reply = timeout(Duration::from_secs(12), async {
+
+                let channel = state.session_channel(&session).await?;
+
+                call(channel, &heartbeat).await
+            })
+            .await
+            .stage("UNAVAILABLE", "heartbeat")
+            .and_then(|r| r);
+
+            let ended = match &reply {
+                Ok(v) => matches!(v["state"].as_str(), Some("closed" | "cleanup_failed")),
+                Err(e) => e
+                    .downcast_ref::<Fault>()
+                    .is_some_and(|f| matches!(f.code.as_str(), "NO_ACTIVE_TEST" | "STALE_SESSION" | "UNAUTHORIZED")),
+            };
+
+            if ended {
+
+                let gate = state.projects.gate(&root);
+
+                let _lock = gate.lock().await;
+
+                if state.projects.session(&root).is_some_and(|s| s.epoch == session.epoch) {
+
+                    let _ = state.projects.save(&state.home, &root, None);
+                }
+
+                break;
+            }
+
+            let delay = if let Ok(status) = reply {
+
+                if matches!(status["state"].as_str(), Some("ready" | "blocked")) {
+
+                    state.watch_sessions();
+
+                    if attempts > 0 && session.project.mapping.iter().any(|m| m.sync) {
+
+                        let probe = Request {
+                            root: session.project.root.to_string_lossy().into_owned(),
+                            epoch: session.epoch.clone(),
+                            ..Request::new("watch", json!({}))
+                        };
+
+                        let state = state.clone();
+
+                        tokio::spawn(async move {
+
+                            let _ = state
+                                .project_op(&probe, mpsc::channel(1).0, CancellationToken::new())
+                                .await;
+                        });
+                    }
+                }
+
+                if attempts > 0 {
+
+                    let _ = storage::audit(&state.home, &format!("{} reconnected", session.epoch));
+                }
+
+                attempts = 0;
+
+                Duration::from_secs(5)
+            } else {
+
+                if attempts == 0 {
+
+                    let _ = storage::audit(&state.home, &format!("{} heartbeat interrupted", session.epoch));
+                }
+
+                attempts = (attempts + 1).min(6);
+
+                let max = (1000u64 << (attempts - 1)).min(30_000);
+
+                let jitter = u64::from(uuid::Uuid::new_v4().as_bytes()[0]);
+
+                Duration::from_millis(max * (768 + jitter) / 1024)
+            };
+
+            drop(state);
+
+            sleep(delay).await;
         }
     }
 }

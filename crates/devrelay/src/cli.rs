@@ -234,6 +234,11 @@ impl Args {
 
         if run {
 
+            if !self.json && result["output_complete"] == false {
+
+                eprintln!("DevRelay 已确认退出码，部分远程输出未能完整返回。");
+            }
+
             Ok(result["exit_code"]
                 .as_i64()
                 .ok_or_else(|| Fault::new("OUTCOME_UNKNOWN", "run", "没有退出码"))? as i32)

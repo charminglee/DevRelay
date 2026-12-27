@@ -118,6 +118,20 @@ impl Plan {
     }
 }
 
+pub fn prepare_workdir(project: &Project, state: &Path) -> Result<()> {
+
+    for m in project.mapping.iter().filter(|m| m.sync) {
+
+        fs::check_target(&m.remote, state)?;
+
+        fs::present(&m.remote)?;
+    }
+
+    fs::pin(&project.test.remote_workdir, true)?;
+
+    Ok(())
+}
+
 pub fn plan(p: &Project, manifest: &Manifest, state: &Path) -> Result<Plans> {
 
     let mut plans = BTreeMap::new();

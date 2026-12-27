@@ -69,6 +69,7 @@ pub struct Session {
     state:        Mutex<State>,
     pub gate:     Gate<()>,
     drained:      Notify,
+    ending:       Gate<()>,
 }
 
 pub type Sessions = Mutex<BTreeMap<(String, String), Arc<Session>>>;
@@ -122,6 +123,7 @@ impl Session {
             project,
             gate: Gate::new(()),
             drained: Notify::new(),
+            ending: Gate::new(()),
             state: Mutex::new(State {
                 phase:       Phase::Preparing,
                 batch:       0,
@@ -285,14 +287,16 @@ impl Session {
 
             let hooks = &self.project.hooks;
 
-            if let Some(script) = &hooks.after_test {
-
-                s.cleanup = Some(fingerprint(&std::fs::read(script)?));
-            }
-
             if let Some(script) = &hooks.before_test {
 
                 ensure!(script.is_file(), "找不到启动脚本 {}", script.display());
+            }
+
+            if let Some(script) = &hooks.after_test {
+
+                s.cleanup = Some(fingerprint(
+                    &std::fs::read(script).with_context(|| format!("无法读取清理脚本 {}", script.display()))?,
+                ));
             }
 
             s.initialized = true;
@@ -341,6 +345,8 @@ impl Session {
     }
 
     pub async fn end(&self, node: &Node, reason: &str) -> Result<Value> {
+
+        let _ending = self.ending.lock().await;
 
         {
 
@@ -429,7 +435,7 @@ impl Node {
 
         ensure!(project.test.remote_workdir.is_absolute(), "远程工作目录需要绝对路径");
 
-        std::fs::create_dir_all(&project.test.remote_workdir).context("无法创建工作目录")?;
+        relay_sync::prepare_workdir(&project, &self.home).context("无法准备工作目录")?;
 
         let s = Arc::new(Session::create(peer, &r.root, project));
 

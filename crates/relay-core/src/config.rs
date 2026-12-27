@@ -327,12 +327,12 @@ impl Project {
 
         let path = Path::new(arg);
 
-        if path.is_absolute() && !path.components().any(|c| matches!(c, Component::ParentDir)) {
+        if path.is_absolute()
+            && !path.components().any(|c| matches!(c, Component::ParentDir))
+            && let Some(target) = self.mapped(path)
+        {
 
-            if let Some(target) = self.mapped(path) {
-
-                *arg = target.to_string_lossy().into_owned();
-            }
+            *arg = target.to_string_lossy().into_owned();
         }
     }
 

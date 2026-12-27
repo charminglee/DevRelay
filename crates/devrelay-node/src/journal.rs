@@ -74,7 +74,10 @@ impl Journal {
     pub fn complete(&self, peer: &str, req: &Request, result: &Result<Value>) -> Result<()> {
 
         let summary = match result {
-            Ok(v) => json!({"state":"completed","exit_code":v.get("exit_code"),"batch":v.get("batch")}),
+            Ok(v) => {
+
+                json!({"state":"completed","exit_code":v.get("exit_code"),"batch":v.get("batch"),"duration_ms":v.get("duration_ms")})
+            },
             Err(e) => {
 
                 let fault = Fault::wrap(e, "NODE_ERROR", "node", &req.id);
