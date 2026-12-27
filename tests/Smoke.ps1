@@ -155,6 +155,31 @@ exclude = ["cache/"]
     $null = Invoke-RelaySmoke sync
     Assert-RelaySmoke (!(Test-Path -LiteralPath "$work\src\main.lua")) '恢复同步后删除目标旧文件'
     Assert-RelaySmoke ((Invoke-RelaySmoke stop).state -eq 'closed' -and (Invoke-RelaySmoke stop).already_closed) '重复结束'
+    Set-Content -LiteralPath "$project\devrelay.toml" -Value @"
+version = 1
+device = "smoke"
+[test]
+remote_workdir = $(ConvertTo-Json -InputObject $work -Compress)
+[hooks]
+before_test = "prepare.ps1"
+after_test = "cleanup.ps1"
+"@
+    Set-Content -LiteralPath "$work\prepare.ps1" -Value @(
+        'Set-Content -LiteralPath running -Value yes'
+        'Start-Sleep -Seconds 10'
+        'Set-Content -LiteralPath unexpected -Value yes'
+    )
+    Set-Content -LiteralPath "$work\cleanup.ps1" -Value 'Add-Content -LiteralPath cleaned -Value ok'
+    $start = Start-Process -FilePath $cli -WindowStyle Hidden -PassThru -WorkingDirectory $project -ArgumentList '--json', 'start' `
+        -RedirectStandardOutput "$lab\start.log" -RedirectStandardError "$lab\start.err"
+    for ($i = 0; $i -lt 100 -and !$start.HasExited -and !(Test-Path -LiteralPath "$work\running"); $i++) {
+        Start-Sleep -Milliseconds 80
+    }
+    Assert-RelaySmoke (Test-Path -LiteralPath "$work\running") '准备脚本进入执行'
+    $stopped = Invoke-RelaySmoke stop
+    Assert-RelaySmoke ($stopped.state -eq 'closed' -and $start.WaitForExit(5000) -and $start.ExitCode -eq 130 -and
+        !(Test-Path -LiteralPath "$work\unexpected") -and
+        (@(Get-Content -LiteralPath "$work\cleaned") -join ',') -ceq 'ok') '停止中断准备并清理一次'
     $revoked = Invoke-RelaySmoke unpair smoke
     Assert-RelaySmoke ($revoked.local_removed -and $revoked.remote_revoked) '两端撤销'
 } finally {

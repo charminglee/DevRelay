@@ -44,10 +44,11 @@ impl Active {
 #[derive(Default)]
 
 pub struct Projects {
-    watchers: Mutex<BTreeMap<String, (String, tokio::task::JoinHandle<()>)>>,
-    errors:   Mutex<BTreeMap<String, String>>,
-    active:   Mutex<BTreeMap<String, Active>>,
-    gates:    Mutex<BTreeMap<String, Arc<Gate<()>>>>,
+    watchers:  Mutex<BTreeMap<String, (String, tokio::task::JoinHandle<()>)>>,
+    errors:    Mutex<BTreeMap<String, String>>,
+    active:    Mutex<BTreeMap<String, Active>>,
+    gates:     Mutex<BTreeMap<String, Arc<Gate<()>>>>,
+    preparing: Mutex<BTreeMap<String, CancellationToken>>,
 }
 
 impl Projects {
@@ -225,6 +226,11 @@ impl Controller {
 
         let channel = self.channel(&name, &d).await.stage("UNAVAILABLE", "connect")?;
 
+        ensure!(
+            !cancel.is_cancelled(),
+            Fault::new("CANCELLED", "begin", "项目准备已取消")
+        );
+
         let mut begin = Request::new("begin", serde_json::to_value(&project)?);
 
         begin.root = root.into();
@@ -255,6 +261,11 @@ impl Controller {
         let prepare = async {
 
             let summary = self.sync(&mut active, channel.clone(), &cancel, false).await?;
+
+            ensure!(
+                !cancel.is_cancelled(),
+                Fault::new("CANCELLED", "ready", "项目准备已取消")
+            );
 
             let ready = active.request("ready", json!({}));
 
@@ -323,6 +334,19 @@ impl Controller {
 
         let gate = self.projects.gate(&root);
 
+        // 准备脚本运行时 start 持有项目锁。先通知它取消，再等它完成唯一一次收尾。
+        if req.op == "stop"
+            && (req.device.is_empty()
+                || self
+                    .projects
+                    .session(&root)
+                    .is_some_and(|s| s.project.device == req.device))
+            && let Some(token) = self.projects.preparing.lock().unwrap().get(&root)
+        {
+
+            token.cancel();
+        }
+
         let lock = gate.lock().await;
 
         let existing = self.projects.session(&root);
@@ -372,7 +396,19 @@ impl Controller {
                 self.projects.save(&self.home, &root, None)?;
             }
 
-            return self.start(req, &root, &output, cancel).await;
+            let prepare = cancel.child_token();
+
+            self.projects
+                .preparing
+                .lock()
+                .unwrap()
+                .insert(root.clone(), prepare.clone());
+
+            let result = self.start(req, &root, &output, prepare).await;
+
+            self.projects.preparing.lock().unwrap().remove(&root);
+
+            return result;
         }
 
         if req.op == "stop" && existing.is_none() {
