@@ -98,6 +98,8 @@ pub async fn serve(home: PathBuf) -> Result<()> {
 
     let state = Arc::new(Controller::new(home)?);
 
+    state.watch_sessions();
+
     tokio::spawn(Controller::monitor(Arc::downgrade(&state)));
 
     let mut last = Instant::now();
@@ -126,7 +128,7 @@ pub async fn serve(home: PathBuf) -> Result<()> {
     Ok(())
 }
 
-async fn serve_one(state: &Controller, mut pipe: NamedPipeServer) -> Result<()> {
+async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result<()> {
 
     let first = tokio::time::timeout(Duration::from_secs(10), Frame::read(&mut pipe)).await??;
 

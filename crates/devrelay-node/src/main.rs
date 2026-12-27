@@ -4,6 +4,7 @@ mod config;
 mod journal;
 mod service;
 mod session;
+mod sync;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

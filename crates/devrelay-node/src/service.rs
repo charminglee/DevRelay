@@ -91,6 +91,7 @@ impl Node {
             "begin" => self.begin(peer, request),
             "inspect" => self.journal.inspect(peer, request.arg("target")?),
             "last" => Ok(json!({"last":self.journal.last(peer,&request.root)?})),
+            "preview" | "sync" => self.sync(peer, request, _input, _tx).await,
             _ => self.session_op(peer, request, _tx).await,
         }
     }

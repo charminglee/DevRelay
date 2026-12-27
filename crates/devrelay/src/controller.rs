@@ -227,7 +227,7 @@ impl Controller {
     }
 
     pub async fn handle(
-        &self,
+        self: &Arc<Self>,
         req: &Request,
         _output: mpsc::Sender<Frame>,
         _cancel: CancellationToken,
@@ -256,7 +256,16 @@ impl Controller {
             },
             "status" => {
 
-                let (name, d) = self.device(&req.device)?;
+                let root = config::key(std::path::Path::new(&req.root));
+
+                let active = self.projects.session(&root);
+
+                let target = active
+                    .as_ref()
+                    .map(|s| s.project.device.as_str())
+                    .unwrap_or(&req.device);
+
+                let (name, d) = self.device(target)?;
 
                 let channel = self.channel(&name, &d).await.stage("UNAVAILABLE", "connect")?;
 
@@ -270,9 +279,21 @@ impl Controller {
 
                 value["alias"] = json!(name);
 
+                value["sync_error"] = json!(self.projects.last_error(&root));
+
                 Ok(value)
             },
-            _ => self.project_op(req, _output, _cancel).await,
+            "sync" if req.args["dry_run"] == true => self.preview(req).await,
+            "start" => {
+
+                let value = self.project_op(req, _output, _cancel).await?;
+
+                self.watch_sessions();
+
+                Ok(value)
+            },
+            "stop" | "sync" | "run" => self.project_op(req, _output, _cancel).await,
+            _ => Err(Fault::new("INVALID_ARGUMENT", "controller", "不支持的请求").into()),
         }
     }
 }

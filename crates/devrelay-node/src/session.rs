@@ -148,6 +148,31 @@ impl Session {
             "disconnected":s.lost.is_some(),"idle_s":s.active.elapsed().as_secs()})
     }
 
+    pub fn synced(&self, success: bool, changed: bool) -> u64 {
+
+        let mut s = self.state.lock().unwrap();
+
+        if success {
+
+            if changed || s.batch == 0 {
+
+                s.batch += 1;
+
+                s.active = Instant::now();
+            }
+
+            if s.phase == Phase::Blocked {
+
+                s.phase = Phase::Ready;
+            }
+        } else if s.phase == Phase::Ready {
+
+            s.phase = Phase::Blocked;
+        }
+
+        s.batch
+    }
+
     fn pulse(&self) {
 
         let mut s = self.state.lock().unwrap();
@@ -288,6 +313,8 @@ impl Session {
 
             s.phase = Phase::Ready;
         }
+
+        drop(action);
 
         Ok(self.status())
     }
@@ -441,7 +468,11 @@ impl Node {
             "cancel" => Ok(session.cancel(r.arg("target")?)),
             "run" => {
 
+                let lock = session.gate.lock().await;
+
                 let action = session.enter(r, true, true)?;
+
+                drop(lock);
 
                 let cmd = serde_json::from_value(r.args.clone())?;
 

@@ -44,8 +44,10 @@ impl Active {
 #[derive(Default)]
 
 pub struct Projects {
-    active: Mutex<BTreeMap<String, Active>>,
-    gates:  Mutex<BTreeMap<String, Arc<Gate<()>>>>,
+    watchers: Mutex<BTreeMap<String, (String, tokio::task::JoinHandle<()>)>>,
+    errors:   Mutex<BTreeMap<String, String>>,
+    active:   Mutex<BTreeMap<String, Active>>,
+    gates:    Mutex<BTreeMap<String, Arc<Gate<()>>>>,
 }
 
 impl Projects {
@@ -55,6 +57,24 @@ impl Projects {
             active: Mutex::new(storage::read_or_default(&home.join("sessions.json"))?),
             ..Self::default()
         })
+    }
+
+    pub fn watch_error(&self, root: &str, message: &str) {
+
+        let mut errors = self.errors.lock().unwrap();
+
+        if message.is_empty() {
+
+            errors.remove(root);
+        } else {
+
+            errors.insert(root.to_string(), message.to_string());
+        }
+    }
+
+    pub fn last_error(&self, root: &str) -> Option<String> {
+
+        self.errors.lock().unwrap().get(root).cloned()
     }
 
     pub fn empty(&self) -> bool {
@@ -84,6 +104,13 @@ impl Projects {
         } else {
 
             next.remove(root);
+
+            self.watch_error(root, "");
+
+            if let Some((_, watcher)) = self.watchers.lock().unwrap().remove(root) {
+
+                watcher.abort();
+            }
         }
 
         storage::write(&home.join("sessions.json"), &next)?;
@@ -140,6 +167,36 @@ async fn forward(
 }
 
 impl Controller {
+    pub fn watch_sessions(self: &Arc<Self>) {
+
+        let active = self.projects.active.lock().unwrap().clone();
+
+        let mut watchers = self.projects.watchers.lock().unwrap();
+
+        for (key, session) in active {
+
+            if !session.project.mapping.iter().any(|m| m.sync) {
+
+                continue;
+            }
+
+            if watchers
+                .get(&key)
+                .is_some_and(|(epoch, task)| epoch == &session.epoch && !task.is_finished())
+            {
+
+                continue;
+            }
+
+            let task = tokio::spawn(Self::watch(Arc::downgrade(self), key.clone(), session.clone()));
+
+            if let Some((_, old)) = watchers.insert(key, (session.epoch, task)) {
+
+                old.abort();
+            }
+        }
+    }
+
     pub async fn session_channel(&self, session: &Active) -> Result<Channel> {
 
         let (name, d) = self.device(&session.project.device)?;
@@ -168,15 +225,13 @@ impl Controller {
 
         let channel = self.channel(&name, &d).await.stage("UNAVAILABLE", "connect")?;
 
-        ensure!(!project.mapping.iter().any(|m| m.sync), "尚不支持镜像");
-
         let mut begin = Request::new("begin", serde_json::to_value(&project)?);
 
         begin.root = root.into();
 
         let mut info = call(channel.clone(), &begin).await.stage("OUTCOME_UNKNOWN", "begin")?;
 
-        let active = Active {
+        let mut active = Active {
             project,
             fingerprint: d.fingerprint,
             epoch: info["epoch"].as_str().context("没有远程会话标识")?.into(),
@@ -197,9 +252,27 @@ impl Controller {
 
         self.projects.save(&self.home, root, Some(&active))?;
 
-        let ready = active.request("ready", json!({}));
+        let prepare = async {
 
-        match forward(channel.clone(), &ready, output, cancel).await {
+            let summary = self.sync(&mut active, channel.clone(), &cancel, false).await?;
+
+            let ready = active.request("ready", json!({}));
+
+            let mut info = forward(channel.clone(), &ready, output, cancel.clone()).await?;
+
+            if active.project.hooks.before_test.is_some() {
+
+                self.sync(&mut active, channel.clone(), &cancel, false).await?;
+            }
+
+            info["batch"] = json!(active.batch);
+
+            info["sync"] = summary;
+
+            Ok::<_, anyhow::Error>(info)
+        };
+
+        match prepare.await {
             Ok(v) => {
 
                 info = v;
@@ -257,9 +330,32 @@ impl Controller {
             return Ok(json!({"state":"closed","already_closed":true}));
         }
 
-        let active = existing.ok_or_else(|| Fault::new("NO_ACTIVE_TEST", "session", "请先运行 devrelay start"))?;
+        let mut active = existing.ok_or_else(|| Fault::new("NO_ACTIVE_TEST", "session", "请先运行 devrelay start"))?;
 
         let channel = self.session_channel(&active).await?;
+
+        if matches!(
+            req.op.as_str(),
+            "sync" | "watch" | "run" | "call_tool" | "list_tools" | "describe_tool"
+        ) {
+
+            let result = self.sync(&mut active, channel.clone(), &cancel, req.op == "sync").await;
+
+            if let Err(e) = &result {
+
+                self.projects.watch_error(&root, &format!("{e:#}"));
+            } else {
+
+                self.projects.watch_error(&root, "");
+            }
+
+            let summary = result?;
+
+            if req.op == "sync" || req.op == "watch" {
+
+                return Ok(summary);
+            }
+        }
 
         let mut r = active.request(&req.op, req.args.clone());
 
