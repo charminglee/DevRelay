@@ -61,13 +61,14 @@ struct State {
 }
 
 pub struct Session {
-    pub peer:    String,
-    pub root:    String,
-    pub epoch:   String,
-    pub project: Project,
-    state:       Mutex<State>,
-    pub gate:    Gate<()>,
-    drained:     Notify,
+    pub services: crate::bridge::Services,
+    pub peer:     String,
+    pub root:     String,
+    pub epoch:    String,
+    pub project:  Project,
+    state:        Mutex<State>,
+    pub gate:     Gate<()>,
+    drained:      Notify,
 }
 
 pub type Sessions = Mutex<BTreeMap<(String, String), Arc<Session>>>;
@@ -116,6 +117,7 @@ impl Session {
         Self {
             peer: peer.to_owned(),
             root: root.to_owned(),
+            services: crate::bridge::Services::default(),
             epoch: new_id(),
             project,
             gate: Gate::new(()),
@@ -368,6 +370,8 @@ impl Session {
 
         let _lock = self.gate.lock().await;
 
+        self.services.close().await;
+
         let cleanup = self.cleanup().await;
 
         let phase = if cleanup.is_ok() {
@@ -462,6 +466,19 @@ impl Node {
         let session = self.lookup(peer, r)?;
 
         match r.op.as_str() {
+            "list_tools" | "call_tool" | "describe_tool" => session.downstream(self, r).await,
+            "read_file" | "read_image" | "list_directory" | "search_files" | "search_content" | "file_info" => {
+
+                let action = session.enter(r, false, true)?;
+
+                let project = session.project.clone();
+
+                let request = r.clone();
+
+                let cancel = action.cancel.clone();
+
+                tokio::task::spawn_blocking(move || crate::files::inspect(&project, &request, &cancel)).await?
+            },
             "heartbeat" => Ok(session.status()),
             "ready" => session.ready(self, r).await,
             "stop" => session.end(self, "stop").await,

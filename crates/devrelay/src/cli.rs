@@ -29,6 +29,8 @@ pub struct Args {
 #[derive(Subcommand)]
 
 enum Command {
+    /// 启动统一的 stdio MCP 服务
+    Mcp,
     /// 发现同一局域网内的执行端
     Discover,
     /// 输入执行端显示的指纹和一次性配对码
@@ -119,7 +121,7 @@ impl Args {
                 }),
             ),
             Command::Stop => Request::new("stop", json!({})),
-            Command::Daemon => unreachable!(),
+            Command::Daemon | Command::Mcp => unreachable!(),
         };
 
         req.device = self.device.clone().unwrap_or_default();
@@ -147,6 +149,13 @@ impl Args {
     pub async fn invoke(&self) -> Result<i32> {
 
         let home = home(false)?;
+
+        if matches!(self.cmd, Command::Mcp) {
+
+            crate::mcp::serve(home).await?;
+
+            return Ok(0);
+        }
 
         if matches!(self.cmd, Command::Daemon) {
 

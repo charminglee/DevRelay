@@ -1,0 +1,201 @@
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use rmcp::model::{Tool, ToolAnnotations};
+use serde_json::json;
+
+pub struct Definition {
+    pub tool:      Tool,
+    pub validator: jsonschema::Validator,
+}
+
+pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
+
+    let mut tools = BTreeMap::new();
+
+    let mut add = |name: &'static str, description: &'static str, fields: &[&str]| -> Result<()> {
+
+        let mut props = serde_json::Map::new();
+
+        let mut required = Vec::new();
+
+        let mut field = |item: &str| {
+
+            let key = item.trim_end_matches('?');
+
+            if key == item {
+
+                required.push(key.to_owned());
+            }
+
+            let schema = match key {
+                "project_root" => json!({"type":"string","minLength":1,"description":"台式机上的项目绝对目录"}),
+                "args" => json!({"type":"array","items":{"type":"string"}}),
+                "arguments" => json!({"type":"object"}),
+                "dry_run" | "map_paths" => json!({"type":"boolean"}),
+                "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
+                "timeout_s" | "line_count" | "start_line" => {
+
+                    json!({"type":"integer","minimum":1,"maximum":4294967295u64})
+                },
+                "path_origin" => json!({"type":"string","enum":["remote","local"],"default":"remote"}),
+                _ => json!({"type":"string","minLength":1}),
+            };
+
+            props.insert(key.to_owned(), schema);
+        };
+
+        if matches!(name, "get_status" | "list_servers") {
+
+            field("project_root?");
+
+            field("device?");
+        } else {
+
+            field("project_root");
+        }
+
+        for item in fields {
+
+            field(item);
+        }
+
+        if matches!(
+            name,
+            "list_servers" | "list_tools" | "list_directory" | "search_files" | "search_content" | "list_windows"
+        ) {
+
+            field("cursor?");
+
+            field("limit?");
+        }
+
+        if fields.contains(&"path") {
+
+            field("path_origin?");
+        }
+
+        let schema = json!({"type":"object","properties":props,"required":required,"additionalProperties":false});
+
+        let validator = jsonschema::validator_for(&schema)?;
+
+        let read_only = matches!(
+            name,
+            "get_status"
+                | "list_servers"
+                | "read_file"
+                | "read_image"
+                | "list_directory"
+                | "search_files"
+                | "search_content"
+                | "file_info"
+                | "list_windows"
+                | "get_window_info"
+                | "capture_window"
+                | "capture_screen"
+        );
+
+        let tool = Tool::new(name, description, schema.as_object().unwrap().clone())
+            .with_annotations(ToolAnnotations::new().read_only(read_only));
+
+        tools.insert(name, Definition { tool, validator });
+
+        Ok(())
+    };
+
+    add("get_status", "按需查询配对设备与远程项目状态。不会启动测试。", &[])?;
+
+    add(
+        "begin_test",
+        "仅当用户明确要求在笔记本测试时使用。镜像项目，执行启动脚本或复用已有会话。",
+        &[],
+    )?;
+
+    add(
+        "end_test",
+        "结束指定项目的整个远程测试。仅由本次创建会话的一方收尾。",
+        &[],
+    )?;
+
+    add(
+        "sync",
+        "按映射单向覆盖，删除目标多余项。首次使用先传 dry_run=true 检查范围。",
+        &["dry_run?"],
+    )?;
+
+    add(
+        "run",
+        "同步后在笔记本执行一次命令并等待结束。程序名与独立参数分开传入。",
+        &["program", "args", "timeout_s?", "map_paths?"],
+    )?;
+
+    add(
+        "list_servers",
+        "列出笔记本上的 MCP 服务注册和连接状态，不会启动服务。",
+        &[],
+    )?;
+
+    add("list_tools", "连接指定笔记本 MCP 服务并列出工具。", &["server"])?;
+
+    add(
+        "describe_tool",
+        "读取下游工具的真实 Schema 和说明。",
+        &["server", "tool"],
+    )?;
+
+    add(
+        "call_tool",
+        "等待镜像完成后调用笔记本 MCP 工具，保留原结果。未知结果不可自动重放。",
+        &["server", "tool", "arguments"],
+    )?;
+
+    add(
+        "read_file",
+        "读取远程文本，行号从 1 开始。按 next_line 继续。默认 UTF-8，可指定 GBK。",
+        &["path", "start_line?", "line_count?", "encoding?"],
+    )?;
+
+    add(
+        "read_image",
+        "以 MCP 图片形式读取远程图像，原文件最多 8 MiB。",
+        &["path"],
+    )?;
+
+    add("list_directory", "分页列出笔记本目录。", &["path"])?;
+
+    add(
+        "search_files",
+        "按 glob 搜索远程文件，递归跳过链接。",
+        &["path", "glob"],
+    )?;
+
+    add(
+        "search_content",
+        "按字面值搜索远程文本，返回文件、行号和匹配片段。",
+        &["path", "text", "glob?", "encoding?"],
+    )?;
+
+    add("file_info", "读取远程文件类型、大小和最后修改时间。", &["path"])?;
+
+    add("list_windows", "仅获准观察笔记本时列出当前桌面可见窗口。", &[])?;
+
+    add(
+        "get_window_info",
+        "查询指定窗口的位置、所属进程和响应状态。",
+        &["window_id"],
+    )?;
+
+    add(
+        "capture_window",
+        "仅获授权后截取一次指定窗口，不发送输入。",
+        &["window_id"],
+    )?;
+
+    add(
+        "capture_screen",
+        "仅获授权后截取一次指定显示器，默认主屏幕。",
+        &["display_id?"],
+    )?;
+
+    Ok(tools)
+}

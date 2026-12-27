@@ -334,6 +334,20 @@ impl Controller {
 
         let channel = self.session_channel(&active).await?;
 
+        if matches!(req.op.as_str(), "list_tools" | "describe_tool") && active.project.mapping.iter().any(|m| m.sync) {
+
+            let mut probe = active.request(&req.op, req.args.clone());
+
+            probe.args["cached_only"] = json!(true);
+
+            let cached = call(channel.clone(), &probe).await.stage("UNAVAILABLE", "mcp.cache")?;
+
+            if !cached.is_null() {
+
+                return Ok(cached);
+            }
+        }
+
         if matches!(
             req.op.as_str(),
             "sync" | "watch" | "run" | "call_tool" | "list_tools" | "describe_tool"

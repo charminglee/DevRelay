@@ -1,9 +1,13 @@
 mod access;
+mod bridge;
 mod command;
 mod config;
+mod files;
 mod journal;
+mod page;
 mod service;
 mod session;
+mod sse;
 mod sync;
 
 use std::net::SocketAddr;

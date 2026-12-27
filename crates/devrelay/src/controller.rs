@@ -254,7 +254,7 @@ impl Controller {
 
                 Ok(json!({"local_removed":true,"remote_revoked":revoked}))
             },
-            "status" => {
+            "status" | "list_servers" => {
 
                 let root = config::key(std::path::Path::new(&req.root));
 
@@ -275,6 +275,11 @@ impl Controller {
                     .await
                     .stage("UNAVAILABLE", "status")??;
 
+                if req.op == "list_servers" {
+
+                    return Ok(value);
+                }
+
                 value["elapsed_ms"] = json!(start.elapsed().as_millis());
 
                 value["alias"] = json!(name);
@@ -292,7 +297,10 @@ impl Controller {
 
                 Ok(value)
             },
-            "stop" | "sync" | "run" => self.project_op(req, _output, _cancel).await,
+            "stop" | "sync" | "run" | "list_tools" | "describe_tool" | "call_tool" | "read_file" | "read_image"
+            | "list_directory" | "search_files" | "search_content" | "file_info" => {
+                self.project_op(req, _output, _cancel).await
+            },
             _ => Err(Fault::new("INVALID_ARGUMENT", "controller", "不支持的请求").into()),
         }
     }

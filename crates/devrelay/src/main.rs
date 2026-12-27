@@ -1,6 +1,8 @@
+mod catalog;
 mod cli;
 mod controller;
 mod ipc;
+mod mcp;
 mod session;
 mod sync;
 

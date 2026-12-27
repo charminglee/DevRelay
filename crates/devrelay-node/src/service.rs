@@ -88,6 +88,7 @@ impl Node {
 
                 Ok(json!({"revoked":true}))
             },
+            "list_servers" => self.registered(peer, request),
             "begin" => self.begin(peer, request),
             "inspect" => self.journal.inspect(peer, request.arg("target")?),
             "last" => Ok(json!({"last":self.journal.last(peer,&request.root)?})),

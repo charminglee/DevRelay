@@ -25,6 +25,11 @@ blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 ignore = "0.4"
+globset = "0.4"
+walkdir = "2"
+encoding_rs = "0.8"
+jsonschema = { version = "0.67", default-features = false }
+sse-stream = "0.2"
 mdns-sd = "0.23"
 notify = "9"
 png = "0.18"
