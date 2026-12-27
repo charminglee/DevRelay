@@ -361,8 +361,9 @@ impl Controller {
             },
             "sync" if req.args["dry_run"] == true => self.preview(req).await,
             "stop" | "sync" | "run" | "list_tools" | "describe_tool" | "call_tool" | "read_file" | "read_image"
-            | "list_directory" | "search_files" | "search_content" | "file_info" | "list_windows"
-            | "get_window_info" | "capture_window" | "capture_screen" => self.project_op(req, _output, _cancel).await,
+            | "tail_file" | "read_changes" | "wait_for_content" | "batch_read" | "list_directory" | "search_files"
+            | "search_content" | "file_info" | "list_windows" | "get_window_info" | "capture_window"
+            | "capture_screen" => self.project_op(req, _output, _cancel).await,
             _ => Err(Fault::new("INVALID_ARGUMENT", "controller", "不支持的请求").into()),
         }
     }

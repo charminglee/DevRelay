@@ -1,6 +1,6 @@
 use std::fs::{self, File, Metadata};
 use std::io::{BufRead, BufReader, Read};
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::time::UNIX_EPOCH;
 
@@ -15,17 +15,19 @@ use relay_core::error::{Fault, Stage};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
-use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
 
 use crate::page::Page;
+
+mod logs;
 
 const TEXT_MAX: usize = 256 * 1024;
 
 const IMAGE_MAX: u64 = 8 * 1024 * 1024;
 
-fn path(project: &Project, r: &Request) -> Result<PathBuf> {
+fn resolve(project: &Project, r: &Request, name: &str) -> Result<PathBuf> {
 
-    let path = Path::new(r.arg("path")?);
+    let path = Path::new(name);
 
     if !path.is_absolute() {
 
@@ -116,7 +118,16 @@ struct Lines {
 impl Lines {
     fn open(path: &Path, req: &Request) -> Result<Self> {
 
-        let mut file = BufReader::new(File::open(path)?);
+        let file = File::options()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+
+        let meta = file.metadata()?;
+
+        ensure!(meta.is_file() && !link(&meta), "需要普通文件，不能进入重解析点");
+
+        let mut file = BufReader::new(file);
 
         let bom = Encoding::for_bom(file.fill_buf()?);
 
@@ -424,9 +435,58 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
     Ok(value)
 }
 
+fn batch(project: &Project, req: &Request, cancel: &CancellationToken) -> Result<Value> {
+
+    let requests = req.args["requests"].as_array().context("缺少 requests 数组")?;
+
+    ensure!((1..=16).contains(&requests.len()), "一次允许 1 至 16 项只读操作");
+
+    let mut results = Vec::with_capacity(requests.len());
+
+    for item in requests {
+
+        check(cancel)?;
+
+        let tool = item["tool"].as_str().context("缺少 tool")?;
+
+        ensure!(
+            matches!(
+                tool,
+                "file_info" | "read_file" | "tail_file" | "list_directory" | "search_files" | "search_content"
+            ),
+            "不支持批量调用 {tool}"
+        );
+
+        let sub = Request::new(tool, item["arguments"].clone());
+
+        results.push(match inspect(project, &sub, cancel) {
+            Ok(result) => json!({"ok":true,"result":result}),
+            Err(e) => json!({"ok":false,"error":Fault::wrap(&e, "FILE_ERROR", "file.read", &req.id)}),
+        });
+    }
+
+    check(cancel)?;
+
+    Ok(json!({"results":results}))
+}
+
 pub fn inspect(project: &Project, req: &Request, cancel: &CancellationToken) -> Result<Value> {
 
-    let target = path(project, req).stage("INVALID_ARGUMENT", "file.path")?;
+    check(cancel)?;
+
+    match req.op.as_str() {
+        "read_changes" | "wait_for_content" => {
+
+            return logs::changes(project, req, cancel).stage("FILE_ERROR", "file.log");
+        },
+        "batch_read" => return batch(project, req, cancel).stage("INVALID_ARGUMENT", "file.batch"),
+        _ => {},
+    }
+
+    let target = req
+        .arg("path")
+        .and_then(|name| resolve(project, req, name))
+        .stage("INVALID_ARGUMENT", "file.path")?;
 
     let run = || -> Result<Value> {
 
@@ -442,12 +502,14 @@ pub fn inspect(project: &Project, req: &Request, cancel: &CancellationToken) -> 
         match req.op.as_str() {
             "read_image" => image(&target, m.len()),
             "read_file" => read(&target, req, cancel),
-            _ => {
+            "tail_file" => logs::tail(&target, req),
+            "list_directory" | "search_files" | "search_content" => {
 
                 ensure!(m.is_dir(), "需要目录路径");
 
                 search(&target, req, cancel)
             },
+            _ => anyhow::bail!("未知文件操作 {}", req.op),
         }
     };
 

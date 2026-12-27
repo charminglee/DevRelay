@@ -13,6 +13,8 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
 
     let mut tools = BTreeMap::new();
 
+    let mut reads = Vec::new();
+
     let mut add = |name: &'static str, description: &'static str, fields: &[&str]| -> Result<()> {
 
         let mut props = serde_json::Map::new();
@@ -32,6 +34,18 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 "project_root" => json!({"type":"string","minLength":1,"description":"台式机上的项目绝对目录"}),
                 "args" => json!({"type":"array","items":{"type":"string"}}),
                 "arguments" => json!({"type":"object"}),
+                "paths" | "patterns" => json!({
+                    "type":"array","minItems":1,"maxItems":if key=="paths" {16} else {32},
+                    "uniqueItems":true,"items":{"type":"string","minLength":1}
+                }),
+                "from_end" => json!({"type":"boolean","default":false,"description":"无游标时从当前文件末尾开始"}),
+                "timeout_ms" if name == "wait_for_content" => {
+
+                    json!({"type":"integer","minimum":1,"maximum":300000,"default":30000})
+                },
+                "requests" if name == "batch_read" => json!({
+                    "type":"array","minItems":1,"maxItems":16,"items":{"oneOf":reads}
+                }),
                 "dry_run" | "map_paths" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
                 "timeout_s" | "line_count" | "start_line" => {
@@ -70,12 +84,29 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
             field("limit?");
         }
 
-        if fields.contains(&"path") {
+        if fields.contains(&"path") || fields.contains(&"paths") {
 
             field("path_origin?");
         }
 
         let schema = json!({"type":"object","properties":props,"required":required,"additionalProperties":false});
+
+        if matches!(
+            name,
+            "file_info" | "read_file" | "tail_file" | "list_directory" | "search_files" | "search_content"
+        ) {
+
+            props.remove("project_root");
+
+            required.retain(|key| key != "project_root");
+
+            reads.push(json!({
+                "type":"object","required":["tool","arguments"],"additionalProperties":false,
+                "properties":{"tool":{"const":name},"arguments":{
+                    "type":"object","properties":props,"required":required,"additionalProperties":false
+                }}
+            }));
+        }
 
         let validator = jsonschema::validator_for(&schema)?;
 
@@ -85,6 +116,10 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 | "stats"
                 | "list_servers"
                 | "read_file"
+                | "tail_file"
+                | "read_changes"
+                | "wait_for_content"
+                | "batch_read"
                 | "read_image"
                 | "list_directory"
                 | "search_files"
@@ -159,6 +194,32 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
     )?;
 
     add(
+        "tail_file",
+        "读取末尾若干行（默认 50），可将 cursor 交给单文件增量读取继续跟踪。",
+        &["path", "line_count?", "encoding?"],
+    )?;
+
+    add(
+        "read_changes",
+        "读取多份日志新增的完整行，按任一字面量过滤。原样传回 cursor 续读，注意截断、轮转与缺失。",
+        &["paths", "cursor?", "patterns?", "from_end?", "limit?", "encoding?"],
+    )?;
+
+    add(
+        "wait_for_content",
+        "同步等待任一日志新增完整行命中任一字面量，返回命中内容与 cursor。默认等待 30 秒。",
+        &[
+            "paths",
+            "patterns",
+            "cursor?",
+            "from_end?",
+            "limit?",
+            "encoding?",
+            "timeout_ms?",
+        ],
+    )?;
+
+    add(
         "read_image",
         "以 MCP 图片形式读取远程图像，原文件最多 8 MiB。",
         &["path"],
@@ -179,6 +240,12 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
     )?;
 
     add("file_info", "读取远程文件类型、大小和最后修改时间。", &["path"])?;
+
+    add(
+        "batch_read",
+        "按顺序执行最多 16 项只读文件操作。各项传 tool 和 arguments，结果逐项报告。",
+        &["requests"],
+    )?;
 
     add("list_windows", "仅获准观察笔记本时列出当前桌面可见窗口。", &[])?;
 

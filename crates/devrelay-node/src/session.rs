@@ -479,7 +479,8 @@ impl Node {
 
         match r.op.as_str() {
             "list_tools" | "call_tool" | "describe_tool" => session.downstream(self, r).await,
-            "read_file" | "read_image" | "list_directory" | "search_files" | "search_content" | "file_info" => {
+            "read_file" | "read_image" | "list_directory" | "search_files" | "search_content" | "file_info"
+            | "tail_file" | "read_changes" | "wait_for_content" | "batch_read" => {
 
                 let action = session.enter(r, false, true)?;
 
