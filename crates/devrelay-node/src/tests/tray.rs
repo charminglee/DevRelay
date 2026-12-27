@@ -27,6 +27,8 @@ fn command_line_roundtrip_and_validation() {
 
 async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
 
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+
     let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.tmp")
         .join(relay_core::new_id());
@@ -174,6 +176,48 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
         panel.handle_escape();
 
         assert!(panel.draft.is_none());
+
+        for field in [controls::InputField::McpName, controls::InputField::McpTarget] {
+
+            panel.handle_hit(Hit::EditMcp(1)).unwrap();
+
+            panel.handle_hit(Hit::FocusInput(field)).unwrap();
+
+            let focused = unsafe {
+
+                GetFocus()
+            };
+
+            assert!(!focused.is_null() && focused != panel.view.hwnd());
+
+            panel.view.mcp_name.set_text("discard");
+
+            panel.view.mcp_cmd.set_text("http://127.0.0.1:12463/discard");
+
+            panel.refresh();
+
+            panel.handle_hit(Hit::CancelMcp).unwrap();
+
+            assert!(panel.draft.is_none());
+
+            assert_ne!(
+                unsafe {
+
+                    GetFocus()
+                },
+                focused
+            );
+
+            assert_eq!(Config::load(&home).unwrap().mcp, saved.mcp);
+
+            panel.handle_hit(Hit::EditMcp(1)).unwrap();
+
+            assert_eq!(panel.view.mcp_name.value(), "ugcaskq");
+
+            assert_eq!(panel.view.mcp_cmd.value(), "http://127.0.0.1:12463/mcp");
+
+            panel.handle_escape();
+        }
 
         // 5. Edit existing MCP card and delete second MCP card
         panel.handle_hit(Hit::EditMcp(0)).unwrap();

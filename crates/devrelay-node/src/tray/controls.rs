@@ -270,6 +270,14 @@ impl EditBox {
         }
     }
 
+    fn shown(&self) -> bool {
+
+        unsafe {
+
+            GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0
+        }
+    }
+
     fn focus(&self) {
 
         unsafe {
@@ -302,13 +310,13 @@ impl EditBox {
 
                 MoveWindow(self.hwnd, inner.x, top, inner.w, bot - top, 1);
 
-                if IsWindowVisible(self.hwnd) == 0 {
+                if !self.shown() {
 
                     ShowWindow(self.hwnd, SW_SHOW);
                 }
-            } else if IsWindowVisible(self.hwnd) != 0 {
+            } else {
 
-                ShowWindow(self.hwnd, SW_HIDE);
+                self.hide();
             }
         }
     }
@@ -317,7 +325,7 @@ impl EditBox {
 
         unsafe {
 
-            if IsWindowVisible(self.hwnd) != 0 {
+            if self.shown() {
 
                 ShowWindow(self.hwnd, SW_HIDE);
             }
@@ -2586,96 +2594,53 @@ impl Form {
                 .rrect(thumb, 1.5 * self.scale as f32, Some(theme::SECONDARY_BORDER), None);
         }
 
-        // Sync Native EDIT child positions (only mounted when focused; otherwise rendered cleanly on canvas!)
         let in_pad_x = st.canvas.px(8.0);
 
         let (_, mono_h) = st.canvas.measure_text("Ag", FontRole::Mono);
 
-        if let Some(nb) = name_edit_rect
-            && scope_popup_anchor.is_none()
-            && self.mcp_name.focused()
-        {
+        let inputs = [
+            (
+                &self.mcp_name,
+                name_edit_rect.map(|r| (r, "mcp_name")),
+                DT_LEFT | DT_END_ELLIPSIS,
+            ),
+            (&self.mcp_cmd, cmd_edit_rect, DT_LEFT | DT_PATH_ELLIPSIS),
+            (&self.port, port_edit_rect.map(|r| (r, "")), DT_RIGHT),
+        ];
 
-            self.mcp_name.place_focused(nb, body, in_pad_x, mono_h);
-        } else {
+        let mut active_input = None;
 
-            self.mcp_name.hide();
+        for (edit, field, flags) in inputs {
 
-            if let Some(nb) = name_edit_rect {
+            let Some((rect, placeholder)) = field else {
 
-                let val = self.mcp_name.value();
+                continue;
+            };
 
-                let (txt, col) = if val.is_empty() {
+            if scope_popup_anchor.is_none() && edit.focused() {
 
-                    ("mcp_name", theme::TEXT_MUTED)
-                } else {
+                active_input = Some((edit.hwnd, rect));
 
-                    (val.as_str(), theme::TEXT_MAIN)
-                };
-
-                st.canvas.draw_text(
-                    txt,
-                    nb.inset(in_pad_x, 0),
-                    FontRole::Mono,
-                    col,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-                );
+                continue;
             }
-        }
 
-        if let Some((cb, _)) = cmd_edit_rect
-            && scope_popup_anchor.is_none()
-            && self.mcp_cmd.focused()
-        {
+            let value = edit.value();
 
-            self.mcp_cmd.place_focused(cb, body, in_pad_x, mono_h);
-        } else {
+            let (text, color) = if value.is_empty() {
 
-            self.mcp_cmd.hide();
+                (placeholder, theme::TEXT_MUTED)
+            } else {
 
-            if let Some((cb, ph)) = cmd_edit_rect {
+                (value.as_str(), theme::TEXT_MAIN)
+            };
 
-                let val = self.mcp_cmd.value();
-
-                let (txt, col) = if val.is_empty() {
-
-                    (ph, theme::TEXT_MUTED)
-                } else {
-
-                    (val.as_str(), theme::TEXT_MAIN)
-                };
-
-                st.canvas.draw_text(
-                    txt,
-                    cb.inset(in_pad_x, 0),
-                    FontRole::Mono,
-                    col,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS,
-                );
-            }
-        }
-
-        if let Some(pb) = port_edit_rect
-            && self.port.focused()
-        {
-
-            self.port.place_focused(pb, body, in_pad_x, mono_h);
-        } else {
-
-            self.port.hide();
-
-            if let Some(pb) = port_edit_rect {
-
-                let val = self.port.value();
-
-                st.canvas.draw_text(
-                    &val,
-                    pb.inset(in_pad_x, 0),
-                    FontRole::Mono,
-                    theme::TEXT_MAIN,
-                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-                );
-            }
+            st.canvas.draw_text(
+                text,
+                rect.inset(in_pad_x, 0),
+                FontRole::Mono,
+                color,
+                flags | DT_VCENTER | DT_SINGLELINE,
+            );
         }
 
         // Render Custom Themed Scope Dropdown Overlay on top of body if open
@@ -2876,6 +2841,20 @@ impl Form {
         st.hits = all_hits;
 
         drop(st);
+
+        // 移动或隐藏原生输入框会同步回调窗口过程，必须先释放共享状态的借用。
+        for (edit, _, _) in inputs {
+
+            if let Some((hwnd, rect)) = active_input
+                && edit.hwnd == hwnd
+            {
+
+                edit.place_focused(rect, body, in_pad_x, mono_h);
+            } else {
+
+                edit.hide();
+            }
+        }
 
         unsafe {
 
