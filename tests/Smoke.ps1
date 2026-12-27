@@ -24,14 +24,19 @@ function Assert-RelaySmoke([bool]$Condition, [string]$Check) {
     Write-Host "通过  $Check"
 }
 
-function Invoke-RelaySmokeRpc([string]$Method, [hashtable]$Params) {
+function Invoke-RelaySmokeRpc([string]$Method, [hashtable]$Params, [switch]$Defer) {
     $request = @{ jsonrpc = '2.0'; method = $Method; params = $Params }
     if ($Method -ne 'notifications/initialized') { $request.id = [guid]::NewGuid().ToString('N') }
     $mcp.StandardInput.WriteLine(($request | ConvertTo-Json -Compress -Depth 16))
     if (!$request.id) { return }
+    if ($Defer) { return $request.id }
+    Receive-RelaySmokeRpc $request.id
+}
+
+function Receive-RelaySmokeRpc([string]$RequestId) {
     $line = $mcp.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(20)).GetAwaiter().GetResult()
     $response = $line | ConvertFrom-Json -Depth 32
-    if ($response.id -cne $request.id -or $response.error) { throw "MCP 调用失败 $line" }
+    if ($response.id -cne $RequestId -or $response.error) { throw "MCP 调用失败 $line" }
     $response.result
 }
 
@@ -42,7 +47,7 @@ function Invoke-RelaySmoke {
 }
 
 try {
-    [IO.Directory]::CreateDirectory("$project\src") | Out-Null
+    [IO.Directory]::CreateDirectory("$project\src\ui") | Out-Null
     $env:TEMP = $env:TMP = $lab
     $env:DEVRELAY_HOME = Join-Path $lab 'controller'
     Copy-Item -LiteralPath "$root\build\$Build\DevRelay.exe" -Destination $cli
@@ -110,6 +115,16 @@ exclude = ["cache/"]
         !(Test-Path -LiteralPath "$work\src\extra") -and (Test-Path -LiteralPath "$work\src\cache\keep")) '整目录覆盖与排除项'
     $again = & $cli --json --project $project.ToUpperInvariant() start | ConvertFrom-Json
     Assert-RelaySmoke ($again.reused -and $again.epoch -eq $session.epoch -and (Invoke-RelaySmoke sync).bytes -eq 0) '复用与零字节增量'
+    $check = Invoke-RelaySmoke verify --mapping scripts --path "$work\src"
+    Assert-RelaySmoke ($check.ok -and $check.path_check.matches -and $check.totals.local_files -eq 1 -and
+        $check.totals.matched -eq 1) '完整校验同步目录'
+    New-Item -ItemType Junction -Path "$lab\editor" -Target "$work\src\ui" | Out-Null
+    $check = Invoke-RelaySmoke verify --mapping scripts --path "$lab\editor" --relative ui
+    Assert-RelaySmoke ($check.path_check.matches) '校验编辑器目录联接与映射子目录'
+    $excluded = & $cli --json --project $project verify --mapping scripts --path "$work\src\cache" --relative cache | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 2 -and $excluded.error.code -eq 'INVALID_ARGUMENT') '拒绝核验被排除的子目录'
+    $wrong = & $cli --json --project $project verify --mapping scripts --path "$lab\editor" | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 1 -and !$wrong.ok -and !$wrong.path_check.matches) '识别编辑器目录不符'
 
     Set-Content -LiteralPath "$project\devrelay.toml" -Value $config.Replace('"smoke"', '"other"')
     Assert-RelaySmoke ((Invoke-RelaySmoke start).epoch -eq $session.epoch -and
@@ -131,7 +146,7 @@ exclude = ["cache/"]
     }
     Invoke-RelaySmokeRpc 'notifications/initialized' @{}
     $tools = (Invoke-RelaySmokeRpc 'tools/list' @{}).tools.name
-    Assert-RelaySmoke ($tools.Count -eq 19 -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
+    Assert-RelaySmoke ($tools.Count -eq 25 -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
     $begin = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'begin_test'; arguments = @{ project_root = $project } }
     Assert-RelaySmoke ($begin.structuredContent.reused -and $begin.structuredContent.epoch -eq $session.epoch) 'MCP 复用 CLI 会话'
     $probe = @{ project_root = $project; server = 'fixture'; tool = 'probe' }
@@ -144,6 +159,43 @@ exclude = ["cache/"]
     Assert-RelaySmoke (!$result.isError -and $result.content[0].text -ceq '本轮调用' -and
         $result.structuredContent.cwd -eq $work -and $result.structuredContent.source -ceq 'third') '工具调用前同步与结果透传'
 
+    $stale = Invoke-RelaySmokeRpc 'tools/call' @{
+        name = 'end_test'; arguments = @{ project_root = $project; if_epoch = 'stale'; if_idle = $true }
+    }
+    Assert-RelaySmoke ($stale.isError -and $stale.structuredContent.error.code -eq 'STALE_SESSION') '拒绝结束其他代次'
+    $target = "$work\src\main.lua"
+    $stamp = [IO.File]::GetLastWriteTimeUtc($target)
+    [IO.File]::WriteAllText($target, 'stale')
+    [IO.File]::SetLastWriteTimeUtc($target, $stamp)
+    $check = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'verify'; arguments = @{ project_root = $project } }
+    Assert-RelaySmoke (!$check.structuredContent.ok -and $check.structuredContent.totals.modified -eq 1 -and
+        [IO.File]::ReadAllText($target) -ceq 'stale') '识别目标同长度同时间改写且核验不写入'
+    $sync = Invoke-RelaySmoke sync
+    Assert-RelaySmoke ($sync.bytes -eq 5 -and [IO.File]::ReadAllText($target) -ceq 'third') '手动同步修复目标内容'
+
+    $stamp = [IO.File]::GetLastWriteTimeUtc($target)
+    [IO.File]::WriteAllText($target, 'stale')
+    [IO.File]::SetLastWriteTimeUtc($target, $stamp)
+    $observed = & $cli --project $project run pwsh -NoProfile -NonInteractive -Command 'Get-Content .\src\main.lua'
+    Assert-RelaySmoke ($LASTEXITCODE -eq 0 -and $observed -ceq 'third') '复用清单时仍在调用前修复目标改写'
+    Set-Content -LiteralPath "$work\client.log", "$work\server.log" -Value '旧 ready'
+    $logs = @{ project_root = $project; paths = @('client.log','server.log'); from_end = $true }
+    $base = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'read_changes'; arguments = $logs }
+    Assert-RelaySmoke ($base.structuredContent.cursor -and !$base.structuredContent.items.Count) '双端游标跳过旧日志'
+    $logs.Remove('from_end')
+    $logs.cursor = $base.structuredContent.cursor
+    Add-Content -LiteralPath "$work\client.log" -Value '新 ready'
+    Add-Content -LiteralPath "$work\server.log" -Value 'server done'
+    $matched = Invoke-RelaySmokeRpc 'tools/call' @{
+        name = 'wait_for_content'
+        arguments = $logs + @{ patterns = @('ready','done'); timeout_ms = 1200 }
+    }
+    Assert-RelaySmoke (!$matched.isError -and !$matched.structuredContent.timed_out -and
+        $matched.structuredContent.items.Count -eq 2 -and $matched.structuredContent.items.text -contains 'server done' -and
+        $matched.structuredContent.items.text -contains '新 ready') '等待双端任一关键字命中'
+    $logs.cursor = $matched.structuredContent.cursor
+    $next = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'read_changes'; arguments = $logs }
+    Assert-RelaySmoke (!$next.isError -and !$next.structuredContent.items.Count) '续读不重复返回已消费内容'
     $held = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None')
     try {
         $blocked = & $cli --json --project $project run pwsh -NoProfile -NonInteractive -Command 'Set-Content unexpected ran'
@@ -152,14 +204,66 @@ exclude = ["cache/"]
         $blocked = Invoke-RelaySmokeRpc 'tools/call' $call
         Assert-RelaySmoke ($blocked.isError -and $blocked.structuredContent.error.code -eq 'SYNC_BLOCKED' -and
             @(Get-Content -LiteralPath "$work\calls.txt").Count -eq 1) '文件占用时不调用下游工具'
+        $tail = Invoke-RelaySmoke observe tail_file --args '{"path":"server.log","line_count":1}'
+        Assert-RelaySmoke ($tail.text.Trim() -ceq 'server done') '同步受阻时仍能通过 CLI 查询日志'
+        $batch = Invoke-RelaySmokeRpc 'tools/call' @{
+            name = 'batch_read'
+            arguments = @{ project_root = $project; requests = @(
+                @{ tool = 'file_info'; arguments = @{ path = 'absent' } }
+                @{ tool = 'tail_file'; arguments = @{ path = 'client.log'; line_count = 1 } }
+            ) }
+        }
+        Assert-RelaySmoke (!$batch.isError -and !$batch.structuredContent.results[0].ok -and
+            $batch.structuredContent.results[1].result.text.Trim() -ceq '新 ready') '批量读取逐项返回失败与成功'
     } finally {
         $held.Dispose()
     }
 
+    $null = Invoke-RelaySmoke sync
+    Assert-RelaySmoke ((Invoke-RelaySmoke tools servers).items.name -contains 'fixture' -and
+        (Invoke-RelaySmoke tools list fixture).items.name -contains 'probe' -and
+        (Invoke-RelaySmoke tools describe fixture probe).inputSchema.required -contains 'message') 'CLI 查询下游工具'
+    $direct = '{"action":"start","message":"direct"}' |
+        & $cli --json --project $project tools call fixture probe --stdin --wait --timeout 10 | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 0 -and $direct.structuredContent.status -eq 'completed' -and
+        $direct.content[0].text -ceq 'direct') 'CLI 标准输入与同步等待'
+    $alert = Invoke-RelaySmoke tools call fixture probe --wait --args '{"action":"start","message":"blocked"}'
+    Assert-RelaySmoke ($alert.structuredContent.alert.blocking) '遇到阻塞弹窗立即返回'
+    $hold = $probe.Clone()
+    $hold.arguments = @{ message = 'hold'; action = 'start' }
+    $hold.wait = $true
+    $id = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'call_tool'; arguments = $hold } -Defer
+    try {
+        for ($i = 0; $i -lt 100 -and !(Test-Path -LiteralPath "$work\waiting"); $i++) {
+            Start-Sleep -Milliseconds 50
+        }
+        Assert-RelaySmoke (Test-Path -LiteralPath "$work\waiting") 'MCP 已进入下游等待'
+        $busy = & $cli --json --project $project stop --if-idle --if-epoch $session.epoch | ConvertFrom-Json
+        Assert-RelaySmoke ($LASTEXITCODE -eq 4 -and $busy.error.code -eq 'BUSY') '条件停止拒绝取消等待中调用'
+    } finally {
+        Set-Content -LiteralPath "$work\release" -Value yes
+    }
+    $done = Receive-RelaySmokeRpc $id
+    $calls = Get-Content -LiteralPath "$work\calls.txt"
+    Assert-RelaySmoke ($done.structuredContent.status -eq 'completed' -and
+        ($calls -join ',') -ceq '本轮调用,start/direct,wait/direct,start/blocked,start/hold,wait/hold') '仅执行显式等待且不重放原操作'
+    $timeout = & $cli --json --project $project tools call fixture probe --wait --timeout 1 `
+        --args '{"action":"start","message":"timeout"}' | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 124 -and $timeout.structuredContent.status -eq 'pending' -and
+        $timeout._meta.'devrelay/wait'.reason -eq 'timeout') '超时保留最后一次 pending'
+    $stats = Invoke-RelaySmoke stats
+    $measured = @($stats.recent | Where-Object { $_.operation -eq 'call_tool fixture.probe' -and $null -ne $_.downstream_ms })
+    Assert-RelaySmoke ($measured.Count -gt 0 -and @($measured | Where-Object {
+        $_.manifest_reused -and $_.sync.manifest_bytes -eq 66 -and $_.sync.source_reused -gt 0 -and $_.sync.target_reused -gt 0
+    }).Count -gt 0) '下游计时与双端清单复用'
+    Assert-RelaySmoke ($stats.calls -gt 0 -and $stats.failures -gt 0 -and $stats.recent.Count -gt 0 -and
+        $null -ne $stats.p95_ms -and $null -ne $stats.sync_ms) '项目统计保留数量、失败与耗时'
+
     Remove-Item -LiteralPath $source
     $null = Invoke-RelaySmoke sync
     Assert-RelaySmoke (!(Test-Path -LiteralPath "$work\src\main.lua")) '恢复同步后删除目标旧文件'
-    Assert-RelaySmoke ((Invoke-RelaySmoke stop).state -eq 'closed' -and (Invoke-RelaySmoke stop).already_closed) '重复结束'
+    Assert-RelaySmoke ((Invoke-RelaySmoke stop --if-epoch $session.epoch --if-idle).state -eq 'closed' -and
+        (Invoke-RelaySmoke stop).already_closed) '仅在当前会话空闲时结束与重复结束'
     Set-Content -LiteralPath "$project\devrelay.toml" -Value @"
 version = 1
 device = "smoke"
