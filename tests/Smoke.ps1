@@ -17,10 +17,22 @@ $oldHome = $env:DEVRELAY_HOME
 $oldTemp = $env:TEMP
 $oldTmp = $env:TMP
 $node = $null
+$mcp = $null
 
 function Assert-RelaySmoke([bool]$Condition, [string]$Check) {
     if (!$Condition) { throw "失败  $Check" }
     Write-Host "通过  $Check"
+}
+
+function Invoke-RelaySmokeRpc([string]$Method, [hashtable]$Params) {
+    $request = @{ jsonrpc = '2.0'; method = $Method; params = $Params }
+    if ($Method -ne 'notifications/initialized') { $request.id = [guid]::NewGuid().ToString('N') }
+    $mcp.StandardInput.WriteLine(($request | ConvertTo-Json -Compress -Depth 16))
+    if (!$request.id) { return }
+    $line = $mcp.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(20)).GetAwaiter().GetResult()
+    $response = $line | ConvertFrom-Json -Depth 32
+    if ($response.id -cne $request.id -or $response.error) { throw "MCP 调用失败 $line" }
+    $response.result
 }
 
 function Invoke-RelaySmoke {
@@ -42,6 +54,19 @@ try {
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.Environment['DEVRELAY_NODE_HOME'] = Join-Path $lab 'node'
+    $info.Environment['DEVRELAY_SMOKE_WORK'] = $work
+    [IO.Directory]::CreateDirectory("$lab\node") | Out-Null
+    $pwsh = Join-Path $PSHOME 'pwsh.exe'
+    $mock = Join-Path $PSScriptRoot 'Mock-Bridge.ps1'
+    Set-Content -LiteralPath "$lab\node\config.toml" -Value @"
+version = 1
+[[mcp]]
+name = "fixture"
+transport = "stdio"
+command = $(ConvertTo-Json -InputObject $pwsh -Compress)
+args = ["-NoProfile", "-NonInteractive", "-File", $(ConvertTo-Json -InputObject $mock -Compress)]
+scope = "project"
+"@
     $node = [Diagnostics.Process]::Start($info)
     $banner = $node.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(12)).GetAwaiter().GetResult()
     if ($banner -notmatch '^DevRelayNode \S+ (127\.0\.0\.1:\d+) ([0-9A-Fa-f]{64})$') {
@@ -88,11 +113,40 @@ exclude = ["cache/"]
     [IO.File]::WriteAllText($source, 'other')
     $out = & $cli --project $project run pwsh -NoProfile -NonInteractive -Command 'Get-Content .\src\main.lua; exit 37'
     Assert-RelaySmoke ($LASTEXITCODE -eq 37 -and $out -ceq 'other') '保存后立即读取与原始退出码'
+    $client = [Diagnostics.ProcessStartInfo]::new($cli, 'mcp')
+    $client.UseShellExecute = $false
+    $client.CreateNoWindow = $true
+    $client.RedirectStandardInput = $client.RedirectStandardOutput = $true
+    $client.StandardInputEncoding = $client.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+    $mcp = [Diagnostics.Process]::Start($client)
+    $null = Invoke-RelaySmokeRpc initialize @{
+        protocolVersion = '2025-11-25'
+        capabilities = @{}
+        clientInfo = @{ name = 'smoke'; version = '1.0.0' }
+    }
+    Invoke-RelaySmokeRpc 'notifications/initialized' @{}
+    $tools = (Invoke-RelaySmokeRpc 'tools/list' @{}).tools.name
+    Assert-RelaySmoke ($tools.Count -eq 19 -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
+    $begin = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'begin_test'; arguments = @{ project_root = $project } }
+    Assert-RelaySmoke ($begin.structuredContent.reused -and $begin.structuredContent.epoch -eq $session.epoch) 'MCP 复用 CLI 会话'
+    $probe = @{ project_root = $project; server = 'fixture'; tool = 'probe' }
+    $schema = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'describe_tool'; arguments = $probe }
+    Assert-RelaySmoke ($schema.structuredContent.inputSchema.required -contains 'message') '下游 Schema'
+    $probe.arguments = @{ message = '本轮调用' }
+    $call = @{ name = 'call_tool'; arguments = $probe }
+    [IO.File]::WriteAllText($source, 'third')
+    $result = Invoke-RelaySmokeRpc 'tools/call' $call
+    Assert-RelaySmoke (!$result.isError -and $result.content[0].text -ceq '本轮调用' -and
+        $result.structuredContent.cwd -eq $work -and $result.structuredContent.source -ceq 'third') '工具调用前同步与结果透传'
+
     $held = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None')
     try {
         $blocked = & $cli --json --project $project run pwsh -NoProfile -NonInteractive -Command 'Set-Content unexpected ran'
         Assert-RelaySmoke ($LASTEXITCODE -ne 0 -and ($blocked | ConvertFrom-Json).error.code -eq 'SYNC_BLOCKED' -and
             !(Test-Path -LiteralPath "$work\unexpected")) '同步失败时拒绝派发'
+        $blocked = Invoke-RelaySmokeRpc 'tools/call' $call
+        Assert-RelaySmoke ($blocked.isError -and $blocked.structuredContent.error.code -eq 'SYNC_BLOCKED' -and
+            @(Get-Content -LiteralPath "$work\calls.txt").Count -eq 1) '文件占用时不调用下游工具'
     } finally {
         $held.Dispose()
     }
@@ -107,6 +161,11 @@ exclude = ["cache/"]
     $env:DEVRELAY_HOME = $oldHome
     $env:TEMP = $oldTemp
     $env:TMP = $oldTmp
+    if ($mcp) {
+        $mcp.StandardInput.Close()
+        if (!$mcp.WaitForExit(2000)) { $mcp.Kill($true); $mcp.WaitForExit() }
+        $mcp.Dispose()
+    }
     if ($node) {
         if (!$node.HasExited) { $node.Kill($true) }
         $node.WaitForExit()
