@@ -1,3 +1,7 @@
+#[cfg(test)]
+#[path = "../tests/tray/controls.rs"]
+mod tests;
+
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -337,8 +341,8 @@ struct SharedState {
     max_scroll:     i32,
     pin_bottom:     bool,
     hits:           Vec<(Rect, Hit)>,
-    hovered:        Option<usize>,
-    pressed:        Option<usize>,
+    hovered:        Option<(Rect, Hit)>,
+    pressed:        Option<(Rect, Hit)>,
     tracking:       bool,
     in_modal:       bool,
     deactivated_at: Option<Instant>,
@@ -359,9 +363,9 @@ impl Drop for SharedState {
 }
 
 impl SharedState {
-    fn hit_index(&self, x: i32, y: i32) -> Option<usize> {
+    fn hit_at(&self, x: i32, y: i32) -> Option<(Rect, Hit)> {
 
-        self.hits.iter().position(|(r, _)| r.contains(x, y))
+        self.hits.iter().find(|(r, _)| r.contains(x, y)).copied()
     }
 }
 
@@ -476,7 +480,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                     }
                 }
 
-                let next = st.hit_index(x, y);
+                let next = st.hit_at(x, y);
 
                 if next != st.hovered {
 
@@ -514,7 +518,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
 
                 let y = ((l >> 16) & 0xFFFF) as i16 as i32;
 
-                let hit = (*ptr).borrow().hit_index(x, y);
+                let hit = (*ptr).borrow().hit_at(x, y);
 
                 if hit.is_none() {
 
@@ -548,13 +552,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
 
                 let pressed = st.pressed.take();
 
-                let current = st.hit_index(x, y);
+                let current = st.hit_at(x, y);
 
                 st.hovered = current;
 
-                if let Some(idx) = pressed
-                    && current == Some(idx)
-                    && let Some((_, act)) = st.hits.get(idx).copied()
+                if let Some((_, act)) = current
+                    && current == pressed
                 {
 
                     st.queue.push_back(Event::Hit(act));
@@ -1156,31 +1159,22 @@ impl Form {
 
         let mut st = self.shared.borrow_mut();
 
-        let prev_hits = std::mem::take(&mut st.hits);
-
-        let resolve_state = |act: Hit, hovered: Option<usize>, pressed: Option<usize>| {
-
-            if let Some(i) = pressed
-                && prev_hits.get(i).is_some_and(|(_, h)| *h == act)
-                && hovered == Some(i)
-            {
-
-                return WidgetState::Pressed;
-            }
-
-            if let Some(i) = hovered
-                && prev_hits.get(i).is_some_and(|(_, h)| *h == act)
-            {
-
-                return WidgetState::Hover;
-            }
-
-            WidgetState::Normal
-        };
-
         let hovered = st.hovered;
 
         let pressed = st.pressed;
+
+        let resolve_state = |rect, act| {
+            if hovered != Some((rect, act)) {
+
+                WidgetState::Normal
+            } else if pressed == hovered {
+
+                WidgetState::Pressed
+            } else {
+
+                WidgetState::Hover
+            }
+        };
 
         let w = st.canvas.width;
 
@@ -1240,7 +1234,7 @@ impl Form {
         st.canvas.draw_button(
             hide_rect,
             ButtonRole::Secondary,
-            resolve_state(Hit::Hide, hovered, pressed),
+            resolve_state(hide_rect, Hit::Hide),
             Some(Icon::ChevronDown),
             "",
         );
@@ -1248,7 +1242,7 @@ impl Form {
         st.canvas.draw_button(
             log_rect,
             ButtonRole::Secondary,
-            resolve_state(Hit::OpenLog, hovered, pressed),
+            resolve_state(log_rect, Hit::OpenLog),
             Some(Icon::FileText),
             "",
         );
@@ -1330,6 +1324,17 @@ impl Form {
         let mut cur_y = body.y + top_pad - scroll_y;
 
         let mut body_hits: Vec<(Rect, Hit)> = Vec::new();
+
+        let clip_body = |r: Rect| {
+
+            let top = r.y.max(body.y);
+
+            let bottom = r.bottom().min(body.bottom());
+
+            Rect::new(r.x, top, r.w, (bottom - top).max(0))
+        };
+
+        let body_state = |rect, act| resolve_state(clip_body(rect), act);
 
         let mut scope_popup_anchor: Option<(Rect, String)> = None;
 
@@ -1471,7 +1476,7 @@ impl Form {
                         st.canvas.draw_button(
                             stop_rect,
                             ButtonRole::Warning,
-                            resolve_state(stop_act, hovered, pressed),
+                            body_state(stop_rect, stop_act),
                             Some(Icon::Stop),
                             "结束测试",
                         );
@@ -1551,7 +1556,7 @@ impl Form {
                     st.canvas.draw_button(
                         copy_rect,
                         ButtonRole::Secondary,
-                        resolve_state(act, hovered, pressed),
+                        body_state(copy_rect, act),
                         Some(ic),
                         "",
                     );
@@ -1613,7 +1618,7 @@ impl Form {
                 st.canvas.draw_button(
                     manage_rect,
                     ButtonRole::Secondary,
-                    resolve_state(manage_act, hovered, pressed),
+                    body_state(manage_rect, manage_act),
                     Some(Icon::Link),
                     &pair_btn_txt,
                 );
@@ -1751,7 +1756,7 @@ impl Form {
                     let scope_border = if d.scope_open {
 
                         theme::INPUT_FOCUS
-                    } else if resolve_state(scope_act, hovered, pressed) != WidgetState::Normal {
+                    } else if body_state(scope_box, scope_act) != WidgetState::Normal {
 
                         theme::INPUT_HOVER
                     } else {
@@ -1918,7 +1923,7 @@ impl Form {
                         canvas.draw_button(
                             del_rect,
                             ButtonRole::Warning,
-                            resolve_state(del_act, hovered, pressed),
+                            body_state(del_rect, del_act),
                             Some(Icon::Trash),
                             "删除",
                         );
@@ -1937,7 +1942,7 @@ impl Form {
                     canvas.draw_button(
                         cancel_rect,
                         ButtonRole::Secondary,
-                        resolve_state(Hit::CancelMcp, hovered, pressed),
+                        body_state(cancel_rect, Hit::CancelMcp),
                         None,
                         "取消",
                     );
@@ -1945,7 +1950,7 @@ impl Form {
                     canvas.draw_button(
                         save_rect,
                         ButtonRole::Primary,
-                        resolve_state(Hit::SaveMcp, hovered, pressed),
+                        body_state(save_rect, Hit::SaveMcp),
                         None,
                         "保存",
                     );
@@ -2027,7 +2032,7 @@ impl Form {
                     st.canvas.draw_button(
                         test_rect,
                         ButtonRole::Secondary,
-                        resolve_state(test_act, hovered, pressed),
+                        body_state(test_rect, test_act),
                         None,
                         probe_lbl,
                     );
@@ -2035,7 +2040,7 @@ impl Form {
                     st.canvas.draw_button(
                         edit_rect,
                         ButtonRole::Secondary,
-                        resolve_state(edit_act, hovered, pressed),
+                        body_state(edit_rect, edit_act),
                         Some(Icon::Edit),
                         "",
                     );
@@ -2157,7 +2162,7 @@ impl Form {
 
                     let slot_rect = Rect::new(content_x, cur_y, content_w, slot_h);
 
-                    let slot_state = resolve_state(Hit::NewMcp, hovered, pressed);
+                    let slot_state = body_state(slot_rect, Hit::NewMcp);
 
                     let (s_bg, s_border, s_fg) = if slot_state == WidgetState::Normal {
 
@@ -2265,7 +2270,7 @@ impl Form {
                 st.canvas.draw_button(
                     inv_rect,
                     inv_role,
-                    resolve_state(Hit::ToggleInvite, hovered, pressed),
+                    body_state(inv_rect, Hit::ToggleInvite),
                     None,
                     inv_lbl,
                 );
@@ -2401,7 +2406,7 @@ impl Form {
                         st.canvas.draw_button(
                             rev_rect,
                             ButtonRole::Warning,
-                            resolve_state(rev_act, hovered, pressed),
+                            body_state(rev_rect, rev_act),
                             Some(Icon::Unlink),
                             "取消配对",
                         );
@@ -2444,7 +2449,7 @@ impl Form {
                     st.canvas.draw_button(
                         sp_rect,
                         ButtonRole::Primary,
-                        resolve_state(Hit::SavePort, hovered, pressed),
+                        body_state(sp_rect, Hit::SavePort),
                         None,
                         "保存",
                     );
@@ -2703,7 +2708,7 @@ impl Form {
 
                 let active = current_scope == val;
 
-                let hov = resolve_state(pick_act, hovered, pressed) != WidgetState::Normal;
+                let hov = resolve_state(irect, pick_act) != WidgetState::Normal;
 
                 if active {
 
@@ -2791,7 +2796,7 @@ impl Form {
 
             let selected = vm.tab == tab_val;
 
-            let hov = resolve_state(tab_act, hovered, pressed) != WidgetState::Normal;
+            let hov = resolve_state(srect, tab_act) != WidgetState::Normal;
 
             if selected {
 
@@ -2860,13 +2865,11 @@ impl Form {
 
         for (r, act) in body_hits {
 
-            let cy0 = r.y.max(body.y);
+            let visible = clip_body(r);
 
-            let cy1 = r.bottom().min(body.bottom());
+            if visible.h > 0 {
 
-            if cy1 > cy0 {
-
-                all_hits.push((Rect::new(r.x, cy0, r.w, cy1 - cy0), act));
+                all_hits.push((visible, act));
             }
         }
 
