@@ -46,7 +46,7 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 "requests" if name == "batch_read" => json!({
                     "type":"array","minItems":1,"maxItems":16,"items":{"oneOf":reads}
                 }),
-                "dry_run" | "map_paths" => json!({"type":"boolean"}),
+                "dry_run" | "map_paths" | "if_idle" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
                 "timeout_s" | "line_count" | "start_line" => {
 
@@ -150,8 +150,8 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
 
     add(
         "end_test",
-        "结束指定项目的整个远程测试。仅由本次创建会话的一方收尾。",
-        &[],
+        "由创建会话的一方结束项目。if_epoch 指定开始时的代次，if_idle=true 时有调用则拒绝。",
+        &["if_epoch?", "if_idle?"],
     )?;
 
     add("stats", "查询项目最近一轮测试的耗时、调用、失败和同步统计。", &[])?;

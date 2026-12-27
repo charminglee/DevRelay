@@ -22,11 +22,13 @@ use crate::stats::{Statistics, Timing};
 
 pub struct Active {
     #[serde(skip)]
-    pub index:       relay_sync::Index,
-    pub project:     Project,
-    pub epoch:       String,
-    pub batch:       u64,
-    pub fingerprint: String,
+    pub index:          relay_sync::Index,
+    #[serde(skip)]
+    pub(crate) pending: Arc<tokio::sync::RwLock<()>>,
+    pub project:        Project,
+    pub epoch:          String,
+    pub batch:          u64,
+    pub fingerprint:    String,
 }
 
 impl Active {
@@ -244,6 +246,7 @@ impl Controller {
 
         let mut active = Active {
             index: Default::default(),
+            pending: Default::default(),
             project,
             fingerprint: d.fingerprint,
             epoch: info["epoch"].as_str().context("没有远程会话标识")?.into(),
@@ -434,6 +437,32 @@ impl Controller {
 
         let gate = self.projects.gate(root);
 
+        let idle_only = req.op == "stop_if" && req.args["if_idle"] == true;
+
+        let stop_epoch = if req.op == "stop_if" {
+
+            let expected = req.args["if_epoch"].as_str().filter(|s| !s.is_empty());
+
+            ensure!(idle_only || expected.is_some(), "缺少结束条件");
+
+            ensure!(
+                !self.projects.preparing.lock().unwrap().contains_key(root),
+                Fault::new("BUSY", "stop", "项目正在准备，未执行条件停止")
+            );
+
+            let epoch = self.projects.session(root).map(|s| s.epoch);
+
+            ensure!(
+                expected.is_none() || expected == epoch.as_deref(),
+                Fault::new("STALE_SESSION", "stop", "指定的会话已结束或被替换")
+            );
+
+            epoch
+        } else {
+
+            None
+        };
+
         // 准备脚本运行时 start 持有项目锁。先通知它取消，再等它完成唯一一次收尾。
         if req.op == "stop"
             && (req.device.is_empty()
@@ -447,7 +476,14 @@ impl Controller {
             token.cancel();
         }
 
-        let lock = gate.lock().await;
+        let lock = if idle_only {
+
+            gate.try_lock()
+                .map_err(|_| Fault::new("BUSY", "stop", "项目仍在准备、同步或派发请求"))?
+        } else {
+
+            gate.lock().await
+        };
 
         timing.queue_ms = queue.elapsed().as_millis() as u64;
 
@@ -544,7 +580,15 @@ impl Controller {
             return result;
         }
 
-        if req.op == "stop" && existing.is_none() {
+        if req.op == "stop_if" {
+
+            ensure!(
+                existing.as_ref().map(|s| &s.epoch) == stop_epoch.as_ref(),
+                Fault::new("STALE_SESSION", "stop", "已切换到其他会话")
+            );
+        }
+
+        if matches!(req.op.as_str(), "stop" | "stop_if") && existing.is_none() {
 
             return Ok(json!({"state":"closed","already_closed":true}));
         }
@@ -614,7 +658,20 @@ impl Controller {
 
         r.id = req.id.clone();
 
-        if req.op == "stop" {
+        if matches!(req.op.as_str(), "stop" | "stop_if") {
+
+            let _exclusive = if idle_only {
+
+                Some(
+                    active
+                        .pending
+                        .try_write()
+                        .map_err(|_| Fault::new("BUSY", "stop", "控制端仍有调用正在执行"))?,
+                )
+            } else {
+
+                None
+            };
 
             let value = match call(channel, &r).await.stage("OUTCOME_UNKNOWN", "stop") {
                 Ok(v) => v,
@@ -668,6 +725,8 @@ impl Controller {
 
             r.args["measure"] = json!(true);
         }
+
+        let _pending = active.pending.read().await;
 
         drop(lock);
 

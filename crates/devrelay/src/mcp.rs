@@ -124,6 +124,7 @@ fn request(name: &str, mut args: Value) -> Result<Request> {
 
     let op = match name {
         "begin_test" => "start",
+        "end_test" if args.get("if_epoch").is_some() || args["if_idle"] == true => "stop_if",
         "end_test" => "stop",
         "get_status" => "status",
         other => other,

@@ -348,29 +348,45 @@ impl Session {
         Ok(())
     }
 
+    fn begin_stop(&self, reason: &str, if_idle: bool) -> Result<bool> {
+
+        let mut s = self.state.lock().unwrap();
+
+        if s.phase.ended() || s.phase == Phase::Stopping {
+
+            return Ok(false);
+        }
+
+        // 与 enter 共用状态锁，检查空闲和切换阶段之间不能插入新请求。
+        ensure!(
+            !if_idle || (s.calls.is_empty() && s.phase != Phase::Preparing),
+            Fault::new("BUSY", "stop", "项目仍在准备或有调用正在执行，已保留会话")
+        );
+
+        s.phase = Phase::Stopping;
+
+        s.reason = reason.to_owned();
+
+        for token in s.calls.values() {
+
+            token.cancel();
+        }
+
+        Ok(true)
+    }
+
     pub async fn end(&self, node: &Node, reason: &str) -> Result<Value> {
+
+        self.stop(node, reason, false).await
+    }
+
+    async fn stop(&self, node: &Node, reason: &str, if_idle: bool) -> Result<Value> {
 
         let _ending = self.ending.lock().await;
 
-        {
+        if !self.begin_stop(reason, if_idle)? {
 
-            let mut s = self.state.lock().unwrap();
-
-            if s.phase.ended() || s.phase == Phase::Stopping {
-
-                drop(s);
-
-                return Ok(self.status());
-            }
-
-            s.phase = Phase::Stopping;
-
-            s.reason = reason.to_owned();
-
-            for token in s.calls.values() {
-
-                token.cancel();
-            }
+            return Ok(self.status());
         }
 
         while !self.state.lock().unwrap().calls.is_empty() {
@@ -529,6 +545,20 @@ impl Node {
             "heartbeat" => Ok(session.status()),
             "ready" => session.ready(self, r).await,
             "stop" => session.end(self, "stop").await,
+            "stop_if" => {
+
+                let idle = r.args["if_idle"] == true;
+
+                if let Some(expected) = r.args.get("if_epoch").filter(|v| !v.is_null()) {
+
+                    ensure!(expected.as_str() == Some(session.epoch.as_str()), stale());
+                } else {
+
+                    ensure!(idle, "缺少结束条件");
+                }
+
+                session.stop(self, "stop", idle).await
+            },
             "cancel" => Ok(session.cancel(r.arg("target")?)),
             "run" => {
 

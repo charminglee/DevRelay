@@ -93,3 +93,30 @@ fn execution_requires_committed_batch() {
 
     assert!(session.enter(&r, true, true).is_ok());
 }
+
+#[test]
+
+fn idle_stop_checks_and_closes_under_the_entry_lock() {
+
+    let session = sample(Disconnect::Timeout);
+
+    assert!(session.begin_stop("stop", true).is_err());
+
+    session.state.lock().unwrap().phase = Phase::Ready;
+
+    let req = Request::new("wait_for_content", json!({}));
+
+    let active = session.enter(&req, false, true).unwrap();
+
+    let err = session.begin_stop("stop", true).unwrap_err();
+
+    assert_eq!(err.downcast_ref::<Fault>().unwrap().code, "BUSY");
+
+    assert!(!active.cancel.is_cancelled());
+
+    drop(active);
+
+    assert!(session.begin_stop("stop", true).unwrap());
+
+    assert!(session.enter(&req, false, true).is_err());
+}
