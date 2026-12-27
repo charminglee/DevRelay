@@ -33,7 +33,7 @@ pub fn announce(port: u16, id: &str) -> Result<Announcement> {
         &format!("{name}.local."),
         "",
         port,
-        &[("id", id), ("name", host.as_str()), ("version", "1")][..],
+        &[("id", id), ("name", host.as_str()), ("version", relay_core::VERSION)][..],
     )?
     .enable_addr_auto();
 
@@ -50,6 +50,7 @@ pub fn announce(port: u16, id: &str) -> Result<Announcement> {
 
 pub struct Candidate {
     pub name:        String,
+    pub version:     String,
     pub fingerprint: String,
     pub addresses:   Vec<String>,
 }
@@ -81,6 +82,7 @@ pub async fn browse(wait: Duration) -> Result<Vec<Candidate>> {
                 let device = found.entry(id.to_string()).or_insert_with(|| Candidate {
                     name:        info.get_property_val_str("name").unwrap_or_default().into(),
                     fingerprint: id.to_owned(),
+                    version:     info.get_property_val_str("version").unwrap_or_default().to_owned(),
                     addresses:   Vec::new(),
                 });
 
