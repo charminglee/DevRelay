@@ -231,7 +231,7 @@ struct Panel<'a> {
     tab:          Tab,
     display_addr: String,
     copy_addr:    String,
-    peers:        Vec<String>,
+    peers:        Vec<(String, String)>,
     projects:     Vec<Arc<Session>>,
     probes:       BTreeMap<String, ProbeStatus>,
     draft:        Option<Draft>,
@@ -348,8 +348,8 @@ impl Panel<'_> {
                 let peer_label = self
                     .peers
                     .iter()
-                    .find(|id| *id == &s.peer)
-                    .and_then(|_| None::<String>)
+                    .find(|(id, _)| id == &s.peer)
+                    .and_then(|(_, name)| (!name.is_empty()).then(|| name.clone()))
                     .unwrap_or_else(|| {
                         if s.peer.len() >= 12 {
 
@@ -861,9 +861,7 @@ impl Panel<'_> {
             },
             Hit::RevokePeer(idx) => {
 
-                let peer = self.peers.get(idx).context("控制端不存在")?.clone();
-
-                let name = String::new();
+                let (peer, name) = self.peers.get(idx).context("控制端不存在")?.clone();
 
                 let target = if name.is_empty() {
 

@@ -22,6 +22,11 @@ pub struct Controller {
     channels:     Mutex<BTreeMap<String, Channel>>,
 }
 
+fn local_device_name() -> String {
+
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
 impl Controller {
     pub fn new(home: PathBuf) -> Result<Self> {
 
@@ -127,7 +132,10 @@ impl Controller {
 
         let result = timeout(
             Duration::from_secs(8),
-            call(channel, &Request::new("pair", json!({"code":r.arg("code")?}))),
+            call(
+                channel,
+                &Request::new("pair", json!({"code":r.arg("code")?,"device":local_device_name()})),
+            ),
         )
         .await
         .stage("OUTCOME_UNKNOWN", "pair")??;
@@ -141,7 +149,7 @@ impl Controller {
 
     async fn hello(&self, channel: Channel, device: &Device) -> Result<()> {
 
-        let hello = Request::new("hello", json!({"major":PROTOCOL_MAJOR}));
+        let hello = Request::new("hello", json!({"major":PROTOCOL_MAJOR,"device":local_device_name()}));
 
         let info = timeout(Duration::from_secs(7), call(channel, &hello))
             .await

@@ -82,10 +82,12 @@ impl Node {
 
         if request.op == "pair" {
 
-            self.access
-                .lock()
-                .unwrap()
-                .pair(&self.home, peer, request.arg("code")?)?;
+            self.access.lock().unwrap().pair(
+                &self.home,
+                peer,
+                request.arg("code")?,
+                request.args["device"].as_str(),
+            )?;
 
             return Ok(json!({"fingerprint":self.id,"version":VERSION}));
         }
@@ -99,6 +101,12 @@ impl Node {
                     request.args["major"] == PROTOCOL_MAJOR,
                     Fault::new("INCOMPATIBLE", "hello", "协议主版本不兼容")
                 );
+
+                let _ = self
+                    .access
+                    .lock()
+                    .unwrap()
+                    .note_device(&self.home, peer, request.args["device"].as_str());
 
                 self.version()
             },

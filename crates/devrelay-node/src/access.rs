@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -6,10 +6,36 @@ use anyhow::{Result, ensure};
 use relay_core::error::Fault;
 use relay_core::storage;
 use ring::rand::{SecureRandom, SystemRandom};
+use serde::Deserialize;
 
 #[cfg(test)]
 #[path = "tests/access.rs"]
 mod tests;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+
+enum StoredPeers {
+    Named(BTreeMap<String, String>),
+    Legacy(Vec<String>),
+}
+
+impl Default for StoredPeers {
+    fn default() -> Self {
+
+        Self::Named(BTreeMap::new())
+    }
+}
+
+fn clean_device_name(raw: Option<&str>) -> String {
+
+    raw.unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect()
+}
 
 struct Invitation {
     code:    String,
@@ -18,17 +44,21 @@ struct Invitation {
 }
 
 pub struct Access {
-    peers:  BTreeSet<String>,
+    peers:  BTreeMap<String, String>,
     invite: Option<Invitation>,
 }
 
 impl Access {
     pub fn load(home: &Path) -> Result<Self> {
 
-        Ok(Self {
-            peers:  storage::read_or_default(&home.join("controllers.json"))?,
-            invite: None,
-        })
+        let stored: StoredPeers = storage::read_or_default(&home.join("controllers.json"))?;
+
+        let peers = match stored {
+            StoredPeers::Named(map) => map.into_iter().map(|(k, v)| (k, clean_device_name(Some(&v)))).collect(),
+            StoredPeers::Legacy(list) => list.into_iter().map(|k| (k, String::new())).collect(),
+        };
+
+        Ok(Self { peers, invite: None })
     }
 
     pub fn open(&mut self) -> Result<String> {
@@ -50,9 +80,9 @@ impl Access {
         Ok(code)
     }
 
-    pub fn peers(&self) -> Vec<String> {
+    pub fn peers(&self) -> Vec<(String, String)> {
 
-        self.peers.iter().cloned().collect()
+        self.peers.iter().map(|(id, name)| (id.clone(), name.clone())).collect()
     }
 
     pub fn close(&mut self) {
@@ -71,7 +101,7 @@ impl Access {
 
     pub fn known(&self, id: &str) -> bool {
 
-        self.peers.contains(id)
+        self.peers.contains_key(id)
     }
 
     pub fn allowed(&self, id: &str) -> bool {
@@ -83,7 +113,7 @@ impl Access {
                 .is_some_and(|i| i.left > 0 && i.expires > Instant::now())
     }
 
-    pub fn pair(&mut self, home: &Path, id: &str, code: &str) -> Result<()> {
+    pub fn pair(&mut self, home: &Path, id: &str, code: &str, device: Option<&str>) -> Result<()> {
 
         let denied = || Fault::new("UNAUTHORIZED", "pair", "配对码错误、已失效或已用完");
 
@@ -99,11 +129,46 @@ impl Access {
 
         let mut next = self.peers.clone();
 
-        next.insert(id.to_owned());
+        let incoming = clean_device_name(device);
+
+        let name = if incoming.is_empty() {
+
+            next.get(id).cloned().unwrap_or_default()
+        } else {
+
+            incoming
+        };
+
+        next.insert(id.to_owned(), name);
 
         storage::write(&home.join("controllers.json"), &next)?;
 
         self.peers = next;
+
+        Ok(())
+    }
+
+    pub fn note_device(&mut self, home: &Path, id: &str, device: Option<&str>) -> Result<()> {
+
+        let name = clean_device_name(device);
+
+        if name.is_empty() {
+
+            return Ok(());
+        }
+
+        if let Some(current) = self.peers.get(id)
+            && current != &name
+        {
+
+            let mut next = self.peers.clone();
+
+            next.insert(id.to_owned(), name);
+
+            storage::write(&home.join("controllers.json"), &next)?;
+
+            self.peers = next;
+        }
 
         Ok(())
     }

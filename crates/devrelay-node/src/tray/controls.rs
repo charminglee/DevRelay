@@ -175,7 +175,7 @@ pub struct ViewModel<'a> {
     pub fingerprint: &'a str,
     pub copied:      Option<CopyKind>,
     pub sessions:    &'a [SessionCard],
-    pub peers:       &'a [String],
+    pub peers:       &'a [(String, String)],
     pub invitation:  Option<(&'a str, u64, u8)>,
     pub mcps:        &'a [McpCard],
     pub draft:       Option<DraftCard<'a>>,
@@ -2339,9 +2339,7 @@ impl Form {
                     cur_y += st.canvas.px(28.0);
                 } else {
 
-                    for (idx, peer_id) in vm.peers.iter().enumerate() {
-
-                        let peer_name = String::new();
+                    for (idx, (peer_id, peer_name)) in vm.peers.iter().enumerate() {
 
                         let ph = st.canvas.px(52.0);
 
