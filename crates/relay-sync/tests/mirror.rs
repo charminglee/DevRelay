@@ -1,10 +1,13 @@
 use std::fs;
 use std::io::Write;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use relay_core::config::Project;
-use relay_sync::{Plans, Stage, plan, source};
+use relay_sync::{Index, Plans, Stage, plan, source};
 
 struct TestDir {
     root:    PathBuf,
@@ -323,4 +326,277 @@ fn renamed_ignored_directory_keeps_target_data() {
     t.mirror().unwrap();
 
     assert_eq!(fs::read_to_string(t.dst.join("Build/local/key")).unwrap(), "keep");
+}
+
+#[test]
+
+fn warm_index_detects_same_length_edits_with_restored_write_time() {
+
+    let t = TestDir::new();
+
+    let path = t.src.join("card.lua");
+
+    fs::write(&path, b"before").unwrap();
+
+    fs::write(t.src.join("other.lua"), b"stable").unwrap();
+
+    let original = path.metadata().unwrap().modified().unwrap();
+
+    let index = Index::default();
+
+    let (before, cold) = index.source(&t.project).unwrap();
+
+    assert!(cold.full);
+
+    assert_eq!(cold.hashed, 2);
+
+    let (_, warm) = index.clone().source(&t.project).unwrap();
+
+    assert_eq!(warm.reused, 2);
+
+    fs::write(&path, b"update").unwrap();
+
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(original)
+        .unwrap();
+
+    let (updated, stats) = index.source(&t.project).unwrap();
+
+    assert_ne!(before, updated);
+
+    assert_eq!(updated, source(&t.project).unwrap());
+
+    assert_eq!((stats.hashed, stats.reused), (1, 1));
+
+    let locked = fs::File::options().write(true).share_mode(0).open(&path).unwrap();
+
+    assert!(index.source(&t.project).is_err());
+
+    drop(locked);
+
+    assert!(index.source(&t.project).unwrap().1.full);
+
+    index.clone().invalidate();
+
+    assert_eq!(index.source(&t.project).unwrap().1.hashed, 2);
+}
+
+#[test]
+
+fn indexed_destination_reports_and_repairs_unexpected_changes() {
+
+    let t = TestDir::new();
+
+    for name in ["stable", "missing", "modified"] {
+
+        fs::write(t.src.join(name), b"123").unwrap();
+    }
+
+    t.mirror().unwrap();
+
+    let manifest = source(&t.project).unwrap();
+
+    let index = Index::default();
+
+    let (before, _) = index.plan(&t.project, &manifest, &t.state).unwrap();
+
+    assert_eq!(before["test"].matched, 3);
+
+    fs::remove_file(t.dst.join("missing")).unwrap();
+
+    fs::write(t.dst.join("modified"), b"456").unwrap();
+
+    fs::write(t.dst.join("extra"), b"789").unwrap();
+
+    fs::write(t.dst.join("protected.log"), b"keep").unwrap();
+
+    let (delta, stats) = index.plan(&t.project, &manifest, &t.state).unwrap();
+
+    assert_eq!((stats.reused, stats.hashed), (1, 2));
+
+    let m = &delta["test"];
+
+    assert_eq!(
+        (
+            m.local_files,
+            m.remote_files,
+            m.matched,
+            m.modified,
+            m.missing,
+            m.unexpected
+        ),
+        (3, 3, 1, 1, 1, 1)
+    );
+
+    assert_eq!(delta, plan(&t.project, &manifest, &t.state).unwrap());
+
+    let mut stage = Stage::new(t.project.clone(), delta).unwrap();
+
+    for _ in 0..2 {
+
+        stage.file("test").unwrap().write_all(b"123").unwrap();
+    }
+
+    stage.commit_indexed(&manifest, &t.state, &index).unwrap();
+
+    let (after, stats) = index.plan(&t.project, &manifest, &t.state).unwrap();
+
+    assert!(!after["test"].changed());
+
+    assert_eq!((stats.reused, stats.hashed), (3, 0));
+
+    assert!(t.dst.join("protected.log").exists());
+}
+
+#[test]
+
+fn confirmed_batch_only_covers_calls_already_queued_before_the_scan() {
+
+    let t = TestDir::new();
+
+    let index = Index::default();
+
+    let started = Instant::now() - Duration::from_secs(2);
+
+    let waiting = started - Duration::from_millis(1);
+
+    let later = started + Duration::from_millis(1);
+
+    assert!(!index.confirmed_since(waiting, 1));
+
+    index.confirm(started, 1);
+
+    assert!(index.clone().confirmed_since(waiting, 1));
+
+    assert!(index.changes_confirmed(1));
+
+    assert!(!index.confirmed_since(waiting, 2));
+
+    assert!(!index.confirmed_since(later, 1));
+
+    index.mark_changed();
+
+    assert!(!index.changes_confirmed(1));
+
+    assert!(!index.confirmed_since(waiting, 1));
+
+    index.confirm(later, 2);
+
+    assert!(!index.changes_confirmed(2));
+
+    assert!(!index.confirmed_since(waiting, 2));
+
+    index.invalidate();
+
+    index.source(&t.project).unwrap();
+
+    index.confirm(started, 1);
+
+    assert!(!index.confirmed_since(waiting, 1));
+
+    let fresh = Instant::now();
+
+    index.confirm(fresh, 3);
+
+    assert!(index.confirmed_since(waiting, 3));
+
+    fs::remove_dir_all(&t.src).unwrap();
+
+    assert!(index.source(&t.project).is_err());
+
+    assert!(!index.confirmed_since(waiting, 3));
+}
+
+#[test]
+
+fn cached_manifest_is_session_local_and_does_not_mask_target_drift() {
+
+    let t = TestDir::new();
+
+    fs::write(t.src.join("entry.lua"), "111").unwrap();
+
+    t.mirror().unwrap();
+
+    let source = Arc::new(source(&t.project).unwrap());
+
+    let controller = Index::default();
+
+    let node = Index::default();
+
+    let tag = controller.remember_manifest(source.clone()).unwrap();
+
+    assert!(node.last_manifest().is_none());
+
+    assert_eq!(node.remember_manifest(source.clone()).unwrap(), tag);
+
+    node.plan(&t.project, &source, &t.state).unwrap();
+
+    fs::write(t.dst.join("entry.lua"), "222").unwrap();
+
+    let (saved_tag, saved) = node.last_manifest().unwrap();
+
+    assert_eq!(saved_tag, tag);
+
+    let (plan, _) = node.plan(&t.project, &saved, &t.state).unwrap();
+
+    assert_eq!(plan["test"].modified, 1);
+
+    node.invalidate();
+
+    assert!(node.last_manifest().is_none());
+
+    assert_eq!(controller.last_manifest().unwrap().0, tag);
+
+    controller.source(&t.project).unwrap();
+
+    controller.confirm(Instant::now(), 1);
+
+    controller.clear();
+
+    assert!(controller.last_manifest().is_none());
+
+    assert!(!controller.changes_confirmed(1));
+
+    assert_eq!(controller.source(&t.project).unwrap().1.hashed, 1);
+}
+
+#[test]
+
+fn dirty_paths_evict_files_and_subtrees_without_matching_sibling_prefixes() {
+
+    let t = TestDir::new();
+
+    fs::create_dir_all(t.src.join("ui/sub")).unwrap();
+
+    fs::create_dir_all(t.src.join("uikit")).unwrap();
+
+    for name in ["a.lua", "ui/b.lua", "ui/sub/c.lua", "uikit/d.lua"] {
+
+        fs::write(t.src.join(name), b"123").unwrap();
+    }
+
+    let index = Index::default();
+
+    let (first, _) = index.source(&t.project).unwrap();
+
+    index.mark_paths(&[t.src.join("A.lua"), t.src.join("ui")]);
+
+    let (second, counts) = index.source(&t.project).unwrap();
+
+    assert_eq!(first, second);
+
+    assert_eq!((counts.hashed, counts.reused), (3, 1));
+
+    assert_eq!(index.source(&t.project).unwrap().1.reused, 4);
+
+    index.mark_paths(&[]);
+
+    assert!(index.source(&t.project).unwrap().1.full);
+
+    index.mark_paths(&(0..1025).map(|i| t.src.join(i.to_string())).collect::<Vec<_>>());
+
+    assert_eq!(index.source(&t.project).unwrap().1.hashed, 4);
 }

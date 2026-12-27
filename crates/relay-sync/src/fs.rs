@@ -7,12 +7,19 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use relay_core::config::{safe_relative, under};
 use windows_sys::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION,
+    FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_BASIC_INFO,
     FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_READ_ATTRIBUTES,
     FILE_SHARE_READ,
     FILE_SHARE_WRITE,
+    FileBasicInfo,
+    GetFileInformationByHandle,
+    GetFileInformationByHandleEx,
+    GetVolumeInformationByHandleW,
 };
 
 pub fn reparse(m: &fs::Metadata) -> bool {
@@ -95,7 +102,7 @@ pub fn check_target(path: &Path, state: &Path) -> Result<()> {
     Ok(())
 }
 
-fn open_dir(path: &Path) -> Result<File> {
+pub fn open_dir(path: &Path) -> Result<File> {
 
     let f = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
@@ -133,11 +140,7 @@ pub fn pin(path: &Path, create: bool) -> Result<Vec<File>> {
     Ok(guards)
 }
 
-pub fn dir_id(path: &Path) -> Result<(u32, u64)> {
-
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-
-    let file = open_dir(path)?;
+fn information(file: &File) -> Result<BY_HANDLE_FILE_INFORMATION> {
 
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
 
@@ -150,10 +153,93 @@ pub fn dir_id(path: &Path) -> Result<(u32, u64)> {
         return Err(std::io::Error::last_os_error().into());
     }
 
-    Ok((
+    Ok(info)
+}
+
+fn identity(info: &BY_HANDLE_FILE_INFORMATION) -> (u32, u64) {
+
+    (
         info.dwVolumeSerialNumber,
         u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
-    ))
+    )
+}
+
+pub fn dir_id(dir: &File) -> Result<(u32, u64)> {
+
+    Ok(identity(&information(dir)?))
+}
+
+// 无法确认 NTFS 时保留逐文件计算摘要的行为。
+pub fn ntfs(dir: &File) -> bool {
+
+    let mut name = [0u16; 32];
+
+    let ok = unsafe {
+
+        GetVolumeInformationByHandleW(
+            dir.as_raw_handle(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+
+    ok != 0 && name[..5].iter().copied().eq("NTFS\0".encode_utf16())
+}
+
+#[derive(PartialEq, Eq)]
+
+pub struct Stamp {
+    file_id: (u32, u64),
+    created: i64,
+    written: i64,
+    changed: i64,
+    size:    u64,
+}
+
+pub fn probe(path: &Path, indexed: bool) -> Result<(File, u64, Option<Stamp>)> {
+
+    let file = open_file(path)?;
+
+    let info = information(&file)?;
+
+    ensure!(
+        info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0,
+        "文件类型变化 {}",
+        path.display()
+    );
+
+    let size = u64::from(info.nFileSizeHigh) << 32 | u64::from(info.nFileSizeLow);
+
+    let file_id = identity(&info);
+
+    let mut basic = FILE_BASIC_INFO::default();
+
+    let known = indexed
+        && file_id.1 != 0
+        && unsafe {
+
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                (&raw mut basic).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            ) != 0
+        };
+
+    let stamp = (known && basic.ChangeTime > 0).then_some(Stamp {
+        file_id,
+        created: basic.CreationTime,
+        written: basic.LastWriteTime,
+        changed: basic.ChangeTime,
+        size,
+    });
+
+    Ok((file, size, stamp))
 }
 
 pub fn present(path: &Path) -> Result<bool> {
@@ -172,14 +258,19 @@ pub fn present(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-pub fn plain_file(path: &Path) -> Result<File> {
+fn open_file(path: &Path) -> Result<File> {
 
-    let file = OpenOptions::new()
+    OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
-        .with_context(|| format!("读取 {}", path.display()))?;
+        .with_context(|| format!("读取 {}", path.display()))
+}
+
+pub fn plain_file(path: &Path) -> Result<File> {
+
+    let file = open_file(path)?;
 
     let meta = file.metadata()?;
 

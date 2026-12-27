@@ -12,6 +12,7 @@ anyhow.workspace = true
 windows-sys.workspace = true
 relay-core.workspace = true
 ignore.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 blake3.workspace = true

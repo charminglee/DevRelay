@@ -7,7 +7,7 @@ use relay_core::config::{Project, key, under};
 use relay_core::new_id;
 
 use crate::fs::{checked_name, file_hash, pin, plain_file, reparse};
-use crate::{Manifest, Plan, Plans, plan};
+use crate::{Counts, Index, Manifest, Plan, Plans};
 
 struct Area {
     dir:   PathBuf,
@@ -87,6 +87,11 @@ impl Stage {
 
     pub fn commit(self, source: &Manifest, state: &Path) -> Result<()> {
 
+        self.commit_indexed(source, state, &Index::default()).map(|_| ())
+    }
+
+    pub fn commit_indexed(self, source: &Manifest, state: &Path, index: &Index) -> Result<Counts> {
+
         for (name, area) in &self.areas {
 
             let send = &self.plans[name].send;
@@ -115,10 +120,9 @@ impl Stage {
             }
         }
 
-        ensure!(
-            plan(&self.project, source, state)? == self.plans,
-            "目标在传输期间发生变化，请重新同步"
-        );
+        let (before, mut counts) = index.plan(&self.project, source, state)?;
+
+        ensure!(before == self.plans, "目标在传输期间发生变化，请重新同步");
 
         for m in self.project.mapping.iter().filter(|m| m.sync) {
 
@@ -134,14 +138,18 @@ impl Stage {
             apply(&m.remote, delta, files).with_context(|| format!("提交映射 {}", m.name))?;
         }
 
-        let after = plan(&self.project, source, state)?;
+        let (after, recheck) = index.plan(&self.project, source, state)?;
 
         ensure!(
             !after.values().any(Plan::changed),
             "目标落盘校验失败，请重新核对文件占用"
         );
 
-        Ok(())
+        counts.hashed += recheck.hashed;
+
+        counts.reused += recheck.reused;
+
+        Ok(counts)
     }
 }
 
