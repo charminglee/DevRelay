@@ -1,6 +1,6 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io;
-use std::ptr::{null, null_mut};
+use std::ptr::{null, null_mut, without_provenance};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Result, ensure};
@@ -28,6 +28,31 @@ pub enum Event {
     Tick,
     Command(usize),
     Quit,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+
+pub enum Status {
+    #[default]
+    Idle,
+    Active,
+    Pairing,
+}
+
+impl Status {
+    const fn index(self) -> usize {
+
+        match self {
+            Self::Idle => 0,
+            Self::Active => 1,
+            Self::Pairing => 2,
+        }
+    }
+}
+
+struct Icons {
+    big:   [HICON; 3],
+    small: [HICON; 3],
 }
 
 pub fn report_error(message: &str) {
@@ -223,6 +248,9 @@ struct Window {
     hwnd:         HWND,
     font:         HFONT,
     scale:        f64,
+    icons:        Icons,
+    status:       Status,
+    notified:     Cell<bool>,
     notification: NOTIFYICONDATAW,
 }
 
@@ -253,21 +281,51 @@ impl Window {
 
             let name = wide("DevRelayNode.Settings");
 
-            let icon = LoadIconW(null_mut(), IDI_APPLICATION);
+            let dpi = GetDpiForSystem();
 
-            let class = WNDCLASSW {
+            let load_icon = |id, cx, cy| {
+
+                let handle: HICON = LoadImageW(instance, without_provenance(id), IMAGE_ICON, cx, cy, LR_SHARED);
+
+                if handle.is_null() {
+
+                    LoadIconW(null_mut(), IDI_APPLICATION)
+                } else {
+
+                    handle
+                }
+            };
+
+            let big_w = GetSystemMetricsForDpi(SM_CXICON, dpi);
+
+            let big_h = GetSystemMetricsForDpi(SM_CYICON, dpi);
+
+            let small_w = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+
+            let small_h = GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+
+            let icons = Icons {
+                big:   [1, 2, 3].map(|id| load_icon(id, big_w, big_h)),
+                small: [1, 2, 3].map(|id| load_icon(id, small_w, small_h)),
+            };
+
+            let icon = icons.big[0];
+
+            let small_icon = icons.small[0];
+
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
                 hInstance: instance,
                 lpszClassName: name.as_ptr(),
                 lpfnWndProc: Some(window_proc),
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 hIcon: icon,
+                hIconSm: small_icon,
                 hbrBackground: (COLOR_BTNFACE + 1) as _,
                 ..Default::default()
             };
 
-            ensure!(RegisterClassW(&class) != 0, io::Error::last_os_error());
-
-            let dpi = GetDpiForSystem();
+            ensure!(RegisterClassExW(&class) != 0, io::Error::last_os_error());
 
             let scale = (dpi as f64 / 96.0)
                 .min((GetSystemMetrics(SM_CYSCREEN) - 100) as f64 / 612.0)
@@ -325,7 +383,7 @@ impl Window {
                 uID: 1,
                 uCallbackMessage: TRAY,
                 uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
-                hIcon: icon,
+                hIcon: small_icon,
                 ..Default::default()
             };
 
@@ -337,6 +395,9 @@ impl Window {
                 hwnd,
                 font,
                 scale,
+                icons,
+                status: Status::Idle,
+                notified: Cell::new(false),
                 notification,
             })
         }
@@ -536,7 +597,39 @@ impl Form {
             );
         }
 
+        self.window.notified.set(true);
+
         Ok(())
+    }
+
+    pub fn set_status(&mut self, status: Status) {
+
+        if self.window.status == status {
+
+            return;
+        }
+
+        self.window.status = status;
+
+        let index = status.index();
+
+        let big = self.window.icons.big[index];
+
+        let small = self.window.icons.small[index];
+
+        self.window.notification.hIcon = small;
+
+        unsafe {
+
+            SendMessageW(self.window.hwnd, WM_SETICON, ICON_BIG as usize, big as isize);
+
+            SendMessageW(self.window.hwnd, WM_SETICON, ICON_SMALL as usize, small as isize);
+
+            if self.window.notified.get() {
+
+                Shell_NotifyIconW(NIM_MODIFY, &self.window.notification);
+            }
+        }
     }
 
     pub fn visible(&self) -> bool {

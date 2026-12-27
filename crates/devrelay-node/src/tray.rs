@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 pub use controls::report_error;
-use controls::{Event, Form};
+use controls::{Event, Form, Status};
 use relay_core::VERSION;
 use relay_windows::startup;
 use serde::{Deserialize, Serialize};
@@ -93,11 +93,38 @@ impl Panel<'_> {
         Ok(())
     }
 
+    fn status_for(active: bool, pairing: bool) -> Status {
+
+        if active {
+
+            Status::Active
+        } else if pairing {
+
+            Status::Pairing
+        } else {
+
+            Status::Idle
+        }
+    }
+
+    fn sync_status(&mut self) {
+
+        let active = self.node.sessions().into_iter().any(|s| s.active());
+
+        let pairing = !active && self.node.access.lock().unwrap().invitation().is_some();
+
+        self.view.set_status(Self::status_for(active, pairing));
+    }
+
     fn refresh(&mut self) {
 
         let access = self.node.access.lock().unwrap();
 
-        let code = access.invitation().map_or_else(
+        let invitation = access.invitation();
+
+        let pairing = invitation.is_some();
+
+        let code = invitation.map_or_else(
             || "配对已关闭".into(),
             |(code, left, attempts)| format!("配对码  {code}     剩余 {left} 秒  ·  最多 {attempts} 次尝试"),
         );
@@ -142,6 +169,9 @@ impl Panel<'_> {
         self.view.projects.items(&labels);
 
         self.projects = projects;
+
+        self.view
+            .set_status(Self::status_for(!self.projects.is_empty(), pairing));
     }
 
     fn save(&mut self) -> Result<()> {
@@ -443,6 +473,9 @@ pub fn run(node: &Arc<Node>, address: SocketAddr, runtime: Handle) -> Result<()>
                 if panel.view.visible() {
 
                     panel.refresh();
+                } else {
+
+                    panel.sync_status();
                 }
             },
             Event::Quit => break,

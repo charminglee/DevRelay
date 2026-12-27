@@ -63,6 +63,37 @@ async fn hidden_form_roundtrip_and_registration_checks() {
         assert!(node.access.lock().unwrap().invitation().is_none());
 
         assert!(!panel.view.visible());
+
+        panel.view.set_status(Status::Active);
+
+        panel.view.set_status(Status::Idle);
+
+        unsafe {
+
+            let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+
+            let icons = [1usize, 2, 3].map(|id| {
+
+                let handle = windows_sys::Win32::UI::WindowsAndMessaging::LoadImageW(
+                    module,
+                    std::ptr::without_provenance(id),
+                    windows_sys::Win32::UI::WindowsAndMessaging::IMAGE_ICON,
+                    16,
+                    16,
+                    windows_sys::Win32::UI::WindowsAndMessaging::LR_SHARED,
+                );
+
+                assert!(!handle.is_null());
+
+                handle
+            });
+
+            assert_ne!(icons[0], icons[1]);
+
+            assert_ne!(icons[0], icons[2]);
+
+            assert_ne!(icons[1], icons[2]);
+        }
     }
 
     std::fs::remove_dir_all(home).unwrap();
