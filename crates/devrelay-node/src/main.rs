@@ -13,6 +13,7 @@ mod sse;
 mod sync;
 mod tray;
 mod update;
+mod verify;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

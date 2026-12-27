@@ -341,6 +341,56 @@ impl Controller {
         }
     }
 
+    async fn verify(&self, req: &Request) -> Result<Value> {
+
+        ensure!(
+            req.args["path"].is_null() || req.args["mapping"].is_string(),
+            "核对联接需要指定映射"
+        );
+
+        ensure!(
+            req.args["relative"].is_null() || req.args["path"].is_string(),
+            "指定子目录需要提供实际路径"
+        );
+
+        let mut report = self.preview(req).await?;
+
+        let plans = report["plans"].as_object().context("缺少同步清单")?;
+
+        ensure!(
+            !plans.is_empty(),
+            Fault::new("INVALID_MAPPING", "verify", "没有启用同步的映射")
+        );
+
+        let mut totals = serde_json::Map::new();
+
+        for field in [
+            "local_files",
+            "remote_files",
+            "matched",
+            "missing",
+            "modified",
+            "unexpected",
+        ] {
+
+            let count = plans
+                .values()
+                .map(|p| p[field].as_u64())
+                .sum::<Option<u64>>()
+                .ok_or_else(|| Fault::new("INCOMPATIBLE", "verify", "执行端未提供文件统计，请升级执行端"))?;
+
+            totals.insert(field.into(), json!(count));
+        }
+
+        report["totals"] = Value::Object(totals);
+
+        report["ok"] = json!(
+            report["changed"] == false && (req.args["path"].is_null() || report["path_check"]["matches"] == true)
+        );
+
+        Ok(report)
+    }
+
     pub async fn project_op(
         &self,
         req: &Request,
@@ -426,6 +476,23 @@ impl Controller {
                 req.device.is_empty() || req.device == active.project.device,
                 "运行期间不能更换设备"
             );
+        }
+
+        if req.op == "verify" || (req.op == "sync" && req.args["dry_run"] == true) {
+
+            let check = Instant::now();
+
+            let result = if req.op == "verify" {
+
+                self.verify(req).await
+            } else {
+
+                self.preview(req).await
+            };
+
+            timing.forward_ms = check.elapsed().as_millis() as u64;
+
+            return result;
         }
 
         if req.op == "start" {

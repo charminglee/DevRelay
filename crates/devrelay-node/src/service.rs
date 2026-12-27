@@ -171,6 +171,25 @@ impl Node {
             },
             "inspect" => self.journal.inspect(peer, request.arg("target")?),
             "last" => Ok(json!({"last":self.journal.last(peer,&request.root)?})),
+            "verify_path" => {
+
+                let mut preview = request.clone();
+
+                preview.op = "preview".into();
+
+                preview.args = request.args["project"].clone();
+
+                let project = serde_json::from_value(preview.args.clone())?;
+
+                let options = request.args["options"].clone();
+
+                let mut result = self.sync(peer, &preview, _input, _tx).await?;
+
+                result["path_check"] =
+                    tokio::task::spawn_blocking(move || crate::verify::check_path(&project, &options)).await??;
+
+                Ok(result)
+            },
             "preview" | "sync" => self.sync(peer, request, _input, _tx).await,
             _ => self.session_op(peer, request, _tx).await,
         }

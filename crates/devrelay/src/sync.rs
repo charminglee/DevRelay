@@ -87,6 +87,30 @@ async fn transmit(
 
         let source_ms = start.elapsed().as_millis();
 
+        if r.op == "verify_path"
+            && let Some(relative) = r.args["options"]["relative"].as_str()
+        {
+
+            let dir = Path::new(relative);
+
+            let name = r.args["options"]["mapping"].as_str().context("缺少映射")?;
+
+            let child = dir
+                .components()
+                .filter(|c| *c != std::path::Component::CurDir)
+                .collect::<std::path::PathBuf>();
+
+            ensure!(
+                relay_core::config::safe_relative(dir)
+                    && (child.as_os_str().is_empty()
+                        || data
+                            .get(name)
+                            .and_then(|tree| tree.entries.get(&key(&child)))
+                            .is_some_and(|entry| entry.dir())),
+                Fault::new("INVALID_ARGUMENT", "verify", "子目录不存在或未纳入同步核验")
+            );
+        }
+
         if r.op == "sync" {
 
             r.args["full"] = json!(counts.full);
@@ -99,7 +123,7 @@ async fn transmit(
         (data, counts, source_ms, rpc, plan, bytes.len())
     };
 
-    if r.op == "preview" {
+    if matches!(r.op.as_str(), "preview" | "verify_path") {
 
         return Ok(plan);
     }
@@ -215,7 +239,7 @@ impl Controller {
 
         let path = Path::new(&request.root);
 
-        let (project, channel) = if let Some(active) = self.projects.session(&key(path)) {
+        let (mut project, channel) = if let Some(active) = self.projects.session(&key(path)) {
 
             ensure!(
                 request.device.is_empty() || request.device == active.project.device,
@@ -236,7 +260,26 @@ impl Controller {
             (project, channel)
         };
 
-        let r = Request::new("preview", serde_json::to_value(&project)?);
+        if let Some(name) = request.args["mapping"].as_str() {
+
+            ensure!(
+                project.mapping.iter().any(|m| m.name == name && m.sync),
+                Fault::new("INVALID_MAPPING", "preview", format!("未找到启用同步的映射 {name}"))
+            );
+
+            for m in &mut project.mapping {
+
+                m.sync &= m.name == name;
+            }
+        }
+
+        let r = if request.op == "verify" && request.args["path"].is_string() {
+
+            Request::new("verify_path", json!({"project":project,"options":request.args}))
+        } else {
+
+            Request::new("preview", serde_json::to_value(&project)?)
+        };
 
         transmit(&project, channel, r, &CancellationToken::new(), &Index::default())
             .await

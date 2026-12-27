@@ -84,7 +84,7 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
             field("limit?");
         }
 
-        if fields.contains(&"path") || fields.contains(&"paths") {
+        if name != "verify" && (fields.contains(&"path") || fields.contains(&"paths")) {
 
             field("path_origin?");
         }
@@ -114,6 +114,7 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
             name,
             "get_status"
                 | "stats"
+                | "verify"
                 | "list_servers"
                 | "read_file"
                 | "tail_file"
@@ -154,6 +155,12 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
     )?;
 
     add("stats", "查询项目最近一轮测试的耗时、调用、失败和同步统计。", &[])?;
+
+    add(
+        "verify",
+        "只读完整核对同步目录。指定 mapping 和远程 path 可校验实际联接，可用 relative 指定映射下的子目录。",
+        &["mapping?", "path?", "relative?"],
+    )?;
 
     add(
         "sync",

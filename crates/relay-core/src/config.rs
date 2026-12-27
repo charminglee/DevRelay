@@ -183,7 +183,7 @@ pub fn safe_relative(p: &Path) -> bool {
         })
 }
 
-fn resolve(p: &Path, base: Option<&Path>) -> Result<PathBuf> {
+pub fn resolve(p: &Path, base: Option<&Path>) -> Result<PathBuf> {
 
     if p.is_absolute() {
 
