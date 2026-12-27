@@ -347,7 +347,10 @@ impl Controller {
 
                 Ok(value)
             },
-            "sync" if req.args["dry_run"] == true => self.preview(req).await,
+            "stats" => self
+                .projects
+                .stats
+                .report(&config::key(std::path::Path::new(&req.root))),
             "start" => {
 
                 let value = self.project_op(req, _output, _cancel).await?;
@@ -356,6 +359,7 @@ impl Controller {
 
                 Ok(value)
             },
+            "sync" if req.args["dry_run"] == true => self.preview(req).await,
             "stop" | "sync" | "run" | "list_tools" | "describe_tool" | "call_tool" | "read_file" | "read_image"
             | "list_directory" | "search_files" | "search_content" | "file_info" | "list_windows"
             | "get_window_info" | "capture_window" | "capture_screen" => self.project_op(req, _output, _cancel).await,

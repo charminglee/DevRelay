@@ -4,6 +4,7 @@ mod controller;
 mod ipc;
 mod mcp;
 mod session;
+mod stats;
 mod sync;
 mod update;
 

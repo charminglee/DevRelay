@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use relay_core::config::{Project, key};
@@ -16,10 +16,13 @@ use tokio_util::sync::CancellationToken;
 use tonic::transport::Channel;
 
 use crate::controller::Controller;
+use crate::stats::{Statistics, Timing};
 
 #[derive(Clone, Deserialize, Serialize)]
 
 pub struct Active {
+    #[serde(skip)]
+    pub index:       relay_sync::Index,
     pub project:     Project,
     pub epoch:       String,
     pub batch:       u64,
@@ -44,6 +47,7 @@ impl Active {
 #[derive(Default)]
 
 pub struct Projects {
+    pub stats: Statistics,
     watchers:  Mutex<BTreeMap<String, (String, tokio::task::JoinHandle<()>)>>,
     errors:    Mutex<BTreeMap<String, String>>,
     active:    Mutex<BTreeMap<String, Active>>,
@@ -215,6 +219,7 @@ impl Controller {
         req: &Request,
         root: &str,
         output: &mpsc::Sender<Frame>,
+        timing: &mut Timing,
         cancel: CancellationToken,
     ) -> Result<Value> {
 
@@ -238,6 +243,7 @@ impl Controller {
         let mut info = call(channel.clone(), &begin).await.stage("OUTCOME_UNKNOWN", "begin")?;
 
         let mut active = Active {
+            index: Default::default(),
             project,
             fingerprint: d.fingerprint,
             epoch: info["epoch"].as_str().context("没有远程会话标识")?.into(),
@@ -260,7 +266,15 @@ impl Controller {
 
         let prepare = async {
 
-            let summary = self.sync(&mut active, channel.clone(), &cancel, false).await?;
+            let sync_start = Instant::now();
+
+            let result = self.sync(&mut active, channel.clone(), &cancel, false).await;
+
+            timing.sync_ms += sync_start.elapsed().as_millis() as u64;
+
+            let summary = result?;
+
+            timing.synced(&summary);
 
             ensure!(
                 !cancel.is_cancelled(),
@@ -273,7 +287,13 @@ impl Controller {
 
             if active.project.hooks.before_test.is_some() {
 
-                self.sync(&mut active, channel.clone(), &cancel, false).await?;
+                let sync_start = Instant::now();
+
+                let result = self.sync(&mut active, channel.clone(), &cancel, false).await;
+
+                timing.sync_ms += sync_start.elapsed().as_millis() as u64;
+
+                timing.synced(&result?);
             }
 
             info["batch"] = json!(active.batch);
@@ -332,16 +352,46 @@ impl Controller {
 
         let root = key(Path::new(&req.root));
 
-        let gate = self.projects.gate(&root);
+        let start = Instant::now();
+
+        let mut timing = Timing::default();
+
+        let mut epoch = String::new();
+
+        let result = self.dispatch(req, &root, output, cancel, &mut timing, &mut epoch).await;
+
+        if !epoch.is_empty() {
+
+            self.projects
+                .stats
+                .record(&root, &epoch, timing.finish(req, start, &result));
+        }
+
+        result
+    }
+
+    async fn dispatch(
+        &self,
+        req: &Request,
+        root: &str,
+        output: mpsc::Sender<Frame>,
+        cancel: CancellationToken,
+        timing: &mut Timing,
+        epoch: &mut String,
+    ) -> Result<Value> {
+
+        let queue = Instant::now();
+
+        let gate = self.projects.gate(root);
 
         // 准备脚本运行时 start 持有项目锁。先通知它取消，再等它完成唯一一次收尾。
         if req.op == "stop"
             && (req.device.is_empty()
                 || self
                     .projects
-                    .session(&root)
+                    .session(root)
                     .is_some_and(|s| s.project.device == req.device))
-            && let Some(token) = self.projects.preparing.lock().unwrap().get(&root)
+            && let Some(token) = self.projects.preparing.lock().unwrap().get(root)
         {
 
             token.cancel();
@@ -349,7 +399,16 @@ impl Controller {
 
         let lock = gate.lock().await;
 
-        let existing = self.projects.session(&root);
+        timing.queue_ms = queue.elapsed().as_millis() as u64;
+
+        let existing = self.projects.session(root);
+
+        if let Some(s) = &existing {
+
+            epoch.clone_from(&s.epoch);
+
+            timing.batch = s.batch;
+        }
 
         ensure!(
             !cancel.is_cancelled(),
@@ -393,7 +452,7 @@ impl Controller {
                     Err(e) => return Err(e),
                 }
 
-                self.projects.save(&self.home, &root, None)?;
+                self.projects.save(&self.home, root, None)?;
             }
 
             let prepare = cancel.child_token();
@@ -402,11 +461,18 @@ impl Controller {
                 .preparing
                 .lock()
                 .unwrap()
-                .insert(root.clone(), prepare.clone());
+                .insert(root.to_owned(), prepare.clone());
 
-            let result = self.start(req, &root, &output, prepare).await;
+            let result = self.start(req, root, &output, timing, prepare).await;
 
-            self.projects.preparing.lock().unwrap().remove(&root);
+            if let Ok(v) = &result
+                && let Some(id) = v["epoch"].as_str()
+            {
+
+                *epoch = id.to_owned();
+            }
+
+            self.projects.preparing.lock().unwrap().remove(root);
 
             return result;
         }
@@ -417,6 +483,13 @@ impl Controller {
         }
 
         let mut active = existing.ok_or_else(|| Fault::new("NO_ACTIVE_TEST", "session", "请先运行 devrelay start"))?;
+
+        if req.op == "watch" && req.args["notification"] == true && active.index.changes_confirmed(active.batch) {
+
+            timing.shared_sync = true;
+
+            return Ok(json!({"batch":active.batch,"changed":false,"coalesced":true}));
+        }
 
         let channel = self.session_channel(&active).await?;
 
@@ -434,22 +507,35 @@ impl Controller {
             }
         }
 
-        if matches!(
-            req.op.as_str(),
-            "sync" | "watch" | "run" | "call_tool" | "list_tools" | "describe_tool"
-        ) {
+        timing.shared_sync =
+            matches!(req.op.as_str(), "run" | "call_tool") && active.index.confirmed_since(queue, active.batch);
+
+        if !timing.shared_sync
+            && matches!(
+                req.op.as_str(),
+                "sync" | "watch" | "run" | "call_tool" | "list_tools" | "describe_tool"
+            )
+        {
+
+            let sync_start = Instant::now();
 
             let result = self.sync(&mut active, channel.clone(), &cancel, req.op == "sync").await;
 
+            timing.sync_ms = sync_start.elapsed().as_millis() as u64;
+
             if let Err(e) = &result {
 
-                self.projects.watch_error(&root, &format!("{e:#}"));
+                self.projects.watch_error(root, &format!("{e:#}"));
             } else {
 
-                self.projects.watch_error(&root, "");
+                self.projects.watch_error(root, "");
             }
 
             let summary = result?;
+
+            active.index.confirm(sync_start, active.batch);
+
+            timing.synced(&summary);
 
             if req.op == "sync" || req.op == "watch" {
 
@@ -472,7 +558,7 @@ impl Controller {
                         matches!(f.code.as_str(), "CLEANUP_FAILED" | "STALE_SESSION" | "NO_ACTIVE_TEST")
                     }) {
 
-                        self.projects.save(&self.home, &root, None)?;
+                        self.projects.save(&self.home, root, None)?;
                     }
 
                     return Err(e);
@@ -481,7 +567,7 @@ impl Controller {
 
             if value["state"] == "closed" || value["state"] == "cleanup_failed" {
 
-                self.projects.save(&self.home, &root, None)?;
+                self.projects.save(&self.home, root, None)?;
             }
 
             return Ok(value);
@@ -511,11 +597,26 @@ impl Controller {
             Fault::new("CANCELLED", "dispatch", "操作已取消")
         );
 
+        if r.op == "call_tool" {
+
+            r.args["measure"] = json!(true);
+        }
+
         drop(lock);
+
+        let dispatch = Instant::now();
 
         let result = forward(channel.clone(), &r, &output, cancel).await;
 
+        timing.forward_ms = dispatch.elapsed().as_millis() as u64;
+
         match result {
+            Ok(mut v) if r.op == "call_tool" && v["measured_request"] == r.id => {
+
+                timing.downstream_ms = v["downstream_ms"].as_u64();
+
+                Ok(v["result"].take())
+            },
             Err(e)
                 if matches!(r.op.as_str(), "run" | "call_tool")
                     && e.downcast_ref::<Fault>().is_some_and(|f| f.code == "OUTCOME_UNKNOWN") =>
@@ -657,6 +758,8 @@ impl Controller {
             } else {
 
                 if attempts == 0 {
+
+                    session.index.invalidate();
 
                     let _ = storage::audit(&state.home, &format!("{} heartbeat interrupted", session.epoch));
                 }

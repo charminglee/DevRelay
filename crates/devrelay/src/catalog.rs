@@ -82,6 +82,7 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
         let read_only = matches!(
             name,
             "get_status"
+                | "stats"
                 | "list_servers"
                 | "read_file"
                 | "read_image"
@@ -116,6 +117,8 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
         "结束指定项目的整个远程测试。仅由本次创建会话的一方收尾。",
         &[],
     )?;
+
+    add("stats", "查询项目最近一轮测试的耗时、调用、失败和同步统计。", &[])?;
 
     add(
         "sync",

@@ -318,6 +318,8 @@ impl Session {
         let request = CallToolRequestParams::new(name.to_owned())
             .with_arguments(args.as_object().context("arguments 需要是对象")?.clone());
 
+        let started = std::time::Instant::now();
+
         let result = tokio::select! {
             biased;
             _=action.cancel.cancelled()=>return Err(Fault::new("OUTCOME_UNKNOWN","mcp.cancel","已请求取消，不能确认游戏操作是否已完成").into()),
@@ -325,6 +327,9 @@ impl Session {
         };
 
         match result {
+            Ok(CallToolResponse::Complete(output)) if r.args["measure"] == true => Ok(json!({
+                "measured_request":r.id, "downstream_ms":started.elapsed().as_millis(),"result":output
+            })),
             Ok(CallToolResponse::Complete(output)) => Ok(serde_json::to_value(output)?),
             Ok(_) => Err(Fault::new("MCP_UNSUPPORTED", "mcp.receive", "不支持后台任务或交互式输入").into()),
             Err(ServiceError::McpError(error)) => {

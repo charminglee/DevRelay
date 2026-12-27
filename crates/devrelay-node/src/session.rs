@@ -61,6 +61,7 @@ struct State {
 }
 
 pub struct Session {
+    pub index:    relay_sync::Index,
     pub services: crate::bridge::Services,
     pub peer:     String,
     pub root:     String,
@@ -116,6 +117,7 @@ impl Session {
         let now = Instant::now();
 
         Self {
+            index: Default::default(),
             peer: peer.to_owned(),
             root: root.to_owned(),
             services: crate::bridge::Services::default(),
@@ -184,6 +186,8 @@ impl Session {
         s.heartbeat = Instant::now();
 
         if let Some(from) = s.lost.take() {
+
+            self.index.invalidate();
 
             let gap = from.elapsed();
 
@@ -375,6 +379,8 @@ impl Session {
         }
 
         let _lock = self.gate.lock().await;
+
+        self.index.clear();
 
         self.services.close().await;
 
