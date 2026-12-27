@@ -46,7 +46,8 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 "requests" if name == "batch_read" => json!({
                     "type":"array","minItems":1,"maxItems":16,"items":{"oneOf":reads}
                 }),
-                "dry_run" | "map_paths" | "if_idle" => json!({"type":"boolean"}),
+                "timeout_s" if name == "call_tool" => json!({"type":"integer","minimum":1,"maximum":3600}),
+                "dry_run" | "map_paths" | "if_idle" | "wait" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
                 "timeout_s" | "line_count" | "start_line" => {
 
@@ -190,8 +191,8 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
 
     add(
         "call_tool",
-        "等待镜像完成后调用笔记本 MCP 工具，保留原结果。未知结果不可自动重放。",
-        &["server", "tool", "arguments"],
+        "同步后调用下游工具。wait=true 可按显式指令继续同一工具的 wait，默认等待 180 秒。未知结果不可重放。",
+        &["server", "tool", "arguments", "wait?", "timeout_s?"],
     )?;
 
     add(

@@ -7,6 +7,7 @@ mod session;
 mod stats;
 mod sync;
 mod update;
+mod wait;
 
 use clap::Parser;
 use relay_core::error::Fault;

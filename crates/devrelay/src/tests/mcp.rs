@@ -49,3 +49,34 @@ fn schema_enforces_explicit_project_and_foreground_only() {
 
     assert!(!catalog.contains_key("pair"));
 }
+
+#[test]
+
+fn conditional_stop_cannot_be_mistaken_for_plain_stop() {
+
+    let tools = catalog().unwrap();
+
+    assert_eq!(tools.len(), 25);
+
+    assert!(
+        !tools["verify"]
+            .validator
+            .is_valid(&json!({"project_root":"E:/proj","path_origin":"local"}))
+    );
+
+    for args in [json!({"if_epoch":"id"}), json!({"if_idle":true})] {
+
+        assert_eq!(request("end_test", args).unwrap().op, "stop_if");
+    }
+
+    assert_eq!(request("end_test", json!({})).unwrap().op, "stop");
+
+    let mut args =
+        json!({"project_root":"E:/proj","server":"fixture","tool":"probe","arguments":{},"wait":true,"timeout_s":90});
+
+    assert!(tools["call_tool"].validator.is_valid(&args));
+
+    args["timeout_s"] = json!(3601);
+
+    assert!(!tools["call_tool"].validator.is_valid(&args));
+}

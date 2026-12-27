@@ -55,7 +55,23 @@ pub async fn invoke(home: &Path, req: &Request, mut sink: impl FnMut(&str, &[u8]
 
     let mut pipe = connect(home).await.stage("UNAVAILABLE", "pipe.connect")?;
 
-    Frame::json("request", req)?.write(&mut pipe).await?;
+    // 旧后台不认识等待语义，必须在派发可能带副作用的调用之前拒绝。
+    let wait;
+
+    let wire = if req.op == "call_tool" && req.args["wait"] == true {
+
+        wait = Request {
+            op: "call_tool_wait".into(),
+            ..req.clone()
+        };
+
+        &wait
+    } else {
+
+        req
+    };
+
+    Frame::json("request", wire)?.write(&mut pipe).await?;
 
     let mut parts = Parts::default();
 
