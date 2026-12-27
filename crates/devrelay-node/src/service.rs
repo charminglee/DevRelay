@@ -74,9 +74,45 @@ impl Node {
 
                 Ok(json!({"major":PROTOCOL_MAJOR,"version":VERSION,"fingerprint":self.id}))
             },
-            "status" => Ok(
-                json!({"device":std::env::var("COMPUTERNAME")?,"fingerprint":self.id,"version":VERSION,"online":true,"projects":self.sessions().into_iter().filter(|s|s.peer==peer&&s.active()).map(|s|s.status()).collect::<Vec<_>>()}),
-            ),
+            "status" => {
+
+                let root = relay_core::config::key(std::path::Path::new(&request.root));
+
+                let sessions = self.sessions();
+
+                let project = sessions.iter().find(|s| s.peer == peer && s.root == root && s.active());
+
+                let path = project
+                    .map(|s| s.project.test.remote_workdir.clone())
+                    .or_else(|| {
+
+                        request.args["workdir"]
+                            .as_str()
+                            .map(std::path::PathBuf::from)
+                            .filter(|p| p.is_absolute())
+                    })
+                    .unwrap_or_else(|| self.home.clone());
+
+                let resources = tokio::task::spawn_blocking(move || relay_windows::metrics::sample(&path)).await?;
+
+                let active = sessions.iter().filter(|s| s.active()).count();
+
+                let last = if root.is_empty() {
+
+                    None
+                } else {
+
+                    self.journal
+                        .last(peer, &root)?
+                        .map(|(epoch, state)| json!({"epoch":epoch,"state":state}))
+                };
+
+                Ok(
+                    json!({"device":std::env::var("COMPUTERNAME")?,"fingerprint":self.id,"version":VERSION,"online":true,
+                    "sampled_at":relay_core::now(),"resources":resources,"active_projects":active,"last":last,
+                    "project":project.map(|s|s.status()),"projects":sessions.iter().filter(|s|s.peer==peer&&s.active()).map(|s|s.status()).collect::<Vec<_>>()}),
+                )
+            },
             "unpair" => {
 
                 self.access.lock().unwrap().revoke(&self.home, peer)?;

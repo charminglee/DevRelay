@@ -260,10 +260,23 @@ impl Controller {
 
                 let active = self.projects.session(&root);
 
+                let path = std::path::Path::new(&req.root);
+
+                let config = if active.is_none() && path.is_absolute() && path.join("devrelay.toml").is_file() {
+
+                    Some(config::Project::load(&self.home, path, &req.device)?)
+                } else {
+
+                    None
+                };
+
                 let target = active
                     .as_ref()
                     .map(|s| s.project.device.as_str())
+                    .or_else(|| config.as_ref().map(|p| p.device.as_str()))
                     .unwrap_or(&req.device);
+
+                ensure!(req.device.is_empty() || target == req.device, "活动项目不能更换设备");
 
                 let (name, d) = self.device(target)?;
 
@@ -271,7 +284,21 @@ impl Controller {
 
                 let start = Instant::now();
 
-                let mut value = timeout(Duration::from_secs(10), call(channel, req))
+                let mut request = req.clone();
+
+                if let Some(p) = config {
+
+                    request.args["workdir"] = json!(p.test.remote_workdir);
+                }
+
+                if req.op == "status" {
+
+                    self.hello(channel.clone(), &d).await.stage("UNAVAILABLE", "ping")?;
+                }
+
+                let ping = start.elapsed().as_secs_f64() * 1000.0;
+
+                let mut value = timeout(Duration::from_secs(12), call(channel, &request))
                     .await
                     .stage("UNAVAILABLE", "status")??;
 
@@ -281,6 +308,10 @@ impl Controller {
                 }
 
                 value["elapsed_ms"] = json!(start.elapsed().as_millis());
+
+                value["latency_ms"] = json!(ping);
+
+                value["address"] = json!(d.address);
 
                 value["alias"] = json!(name);
 
@@ -298,9 +329,8 @@ impl Controller {
                 Ok(value)
             },
             "stop" | "sync" | "run" | "list_tools" | "describe_tool" | "call_tool" | "read_file" | "read_image"
-            | "list_directory" | "search_files" | "search_content" | "file_info" => {
-                self.project_op(req, _output, _cancel).await
-            },
+            | "list_directory" | "search_files" | "search_content" | "file_info" | "list_windows"
+            | "get_window_info" | "capture_window" | "capture_screen" => self.project_op(req, _output, _cancel).await,
             _ => Err(Fault::new("INVALID_ARGUMENT", "controller", "不支持的请求").into()),
         }
     }

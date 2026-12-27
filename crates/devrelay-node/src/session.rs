@@ -479,6 +479,40 @@ impl Node {
 
                 tokio::task::spawn_blocking(move || crate::files::inspect(&project, &request, &cancel)).await?
             },
+            "list_windows" | "get_window_info" | "capture_window" | "capture_screen" => {
+
+                let _action = session.enter(r, false, true)?;
+
+                let request = r.clone();
+
+                tokio::task::spawn_blocking(move || {
+
+                    use relay_core::error::Stage;
+                    use relay_windows::desktop;
+
+                    let operation = || -> Result<Value> {
+
+                        match request.op.as_str() {
+                            "list_windows" => {
+
+                                let (items, displays) = desktop::list()?;
+
+                                let mut page = crate::page::paginate(&request, items)?;
+
+                                page["displays"] = json!(displays);
+
+                                Ok(page)
+                            },
+                            "get_window_info" => desktop::info(request.arg("window_id")?),
+                            "capture_window" => desktop::capture(Some(request.arg("window_id")?.into()), None),
+                            _ => desktop::capture(None, request.args["display_id"].as_str().map(str::to_owned)),
+                        }
+                    };
+
+                    operation().stage("DESKTOP_UNAVAILABLE", "desktop")
+                })
+                .await?
+            },
             "heartbeat" => Ok(session.status()),
             "ready" => session.ready(self, r).await,
             "stop" => session.end(self, "stop").await,
