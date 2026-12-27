@@ -352,7 +352,7 @@ fn encode(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>> {
 
     let mut nonblack = false;
 
-    for pixel in bgra.chunks_exact(4) {
+    for pixel in bgra.as_chunks::<4>().0 {
 
         nonblack |= pixel[..3].iter().any(|c| *c > 0);
 
