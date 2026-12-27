@@ -2,7 +2,7 @@
 
 台式机保留 Agent、编辑器和 Git。只有明确要求“用笔记本测试”时才启动远程会话。笔记本执行测试，台式机同步收到输出和结果。结束后停止监听，普通本机命令和 MCP 保持原样。
 
-**当前为 Windows x64 双机试用版 0.1.0。** 已在两台 Windows 电脑验证配对、镜像、命令、Magpie、真实 MCDK 桥和更新恢复。还未进入网易 MC 测试世界或和平精英 UGC 的 PIE。详见[联测记录](docs/联测记录.md)。
+**Windows x64 · v0.2.0**　控制端和执行端各一个 EXE。新版增加同步索引、会话耗时统计、只读核验、增量日志、批量读取、CLI 下游调用、同步等待和条件停止。版本间的测试范围与耗时见[联测记录](docs/联测记录.md)。
 
 ## 1. 两端各放一个程序
 
@@ -65,8 +65,11 @@ try {
     if ($LASTEXITCODE) { throw '工作目录查询失败' }
     & $dr sync
     if ($LASTEXITCODE) { throw '同步失败' }
+    & $dr verify --mapping scripts
+    if ($LASTEXITCODE) { throw '目录核验未通过' }
+    & $dr stats
 } finally {
-    if (!$session.reused) { & $dr stop }
+    if (!$session.reused) { & $dr stop --if-epoch $session.epoch --if-idle }
 }
 ```
 
@@ -81,6 +84,21 @@ try {
 3. 需要 Agent 自动遵循流程时，将源码仓库中的 `skills/devrelay-testing` 目录作为本地 Skill 导入台式机的技能库。安装前检查同名项，避免覆盖个人配置。详见 [Skill 原文](skills/devrelay-testing/SKILL.md)。
 4. 在台式机项目上下文说“用笔记本测试这个项目”。调用顺序为 `get_status → sync(dry_run) → begin_test → list_servers → list_tools → describe_tool → call_tool → end_test`。项目工具传台式机绝对 `project_root`。所有远程终端指令从 `devrelay run` 或对应 MCP `run` 进入。一次调用失败不会自动改在台式机运行。
 
+### 在终端复查一次测试
+
+在已开始的项目中，可以从 CLI 查询与 MCP 相同的下游工具。先用 `tools servers` 查看实际服务名，再以返回的 Schema 为准构造参数。示例中的服务名和日志路径需要按项目调整。
+
+```powershell
+& $dr tools servers
+& $dr tools list ugcaskq
+& $dr observe tail_file --args '{"path":"Logs/client.log","line_count":30}'
+& $dr --json stats | ConvertFrom-Json | Select-Object -ExpandProperty recent
+```
+
+`tools call` 默认只调用一次。指定 `--wait` 后，仅当下游明确给出同一工具的下一次等待参数时继续，遇到弹窗阻塞或未知结果就返回。日志可用 `read_changes` 取得游标，再用 `wait_for_content` 只等新行。批量文件查询用 `batch_read`。具体参数和[示例见接口文档](docs/CLI与MCP接口.md)。
+
+`verify` 会完整核对受管文件，支持附加检查编辑器目录联接，不会主动同步。核验报告与 `stats` 分别用于检查文件一致性和定位慢调用。条件停止遇到 `BUSY` 会保留现场，等在途调用完成后可带同一代次重试。
+
 ## 5. 排错、升级和移除
 
 | 现象 | 处理 |
@@ -92,7 +110,7 @@ try {
 
 台式机状态在 `%LOCALAPPDATA%\DevRelay`，笔记本在 `%LOCALAPPDATA%\DevRelayNode`。可分别用绝对路径环境变量 `DEVRELAY_HOME` 和 `DEVRELAY_NODE_HOME` 隔离。不要共享或提交身份、配对记录和日志。项目配置丢失时用 `& $dr --project 'E:\原项目根' stop` 结束原会话。
 
-- **升级**　先停止所有远程测试。在台式机执行 `& $dr --device legion update-node`，默认推送控制端同目录的 `DevRelayNode.exe`。也可以用 `--package 'E:\新版\DevRelayNode.exe'` 指定文件。程序相同会跳过。用 `status` 核对版本、指纹和 `last_update`。程序未签名，请只使用可信来源的 EXE。旧版 `DevRelayNode.json` 如仍在同目录，必须与 EXE 匹配。
+- **升级**　先停止所有远程测试，等旧控制后台空闲退出，替换台式机上的两个 EXE 并重启 Magpie 中的 DevRelay 服务以刷新工具列表。在台式机执行 `& $dr --device legion update-node`，默认推送控制端同目录的 `DevRelayNode.exe`。也可以用 `--package 'E:\新版\DevRelayNode.exe'` 指定文件。程序相同会跳过。用 `status` 核对版本、指纹和 `last_update`。程序未签名，请只使用可信来源的 EXE。旧版 `DevRelayNode.json` 如仍在同目录，必须与 EXE 匹配。
 - **恢复**　若台式机断线，先让笔记本完成本地健康检查，再查询状态。若启用失败，更新程序尝试回滚。必要时先退出执行端，备份原安装和状态目录，核对安装目录 `.devrelay-update-<id>\plan.json` 的旧版本摘要，将对应 `previous.exe` 复制回原目录并命名为 `DevRelayNode.exe`。重启后检查状态，保留 `update.pending` 供恢复流程处理。
 - **移除**　先结束会话，执行 `& $dr unpair legion`，确认 `remote_revoked=true`。笔记本离线时需在托盘手动撤销。取消登录自启，退出执行端，移除自己添加的防火墙规则、Magpie 条目、Skill 和程序。两端状态目录含身份信息，确认不再需要后分别处理，避免删除游戏和工程数据。
 
