@@ -2,7 +2,7 @@
 
 [返回技术架构](技术架构.md) · [配置与同步](配置与同步.md) · [通信协议与会话](通信协议与会话.md)
 
-本页定义首版外部契约。命令行和工具名为设计稿。所有示例都应在实现阶段转成契约测试。台式机既有的本地终端和游戏 MCP 保持原样。
+本页对应 0.1.0 的命令与 19 个 MCP 工具。台式机既有的本地终端和游戏 MCP 保持原样。接入步骤和实测覆盖见[快速入门](../README.md)与[联测记录](联测记录.md)。
 
 ## 1. CLI
 
@@ -10,17 +10,17 @@
 
 | 命令 | 输入及含义 | 成功时返回 |
 | --- | --- | --- |
-| `devrelay discover` | 局域网发现，建议等待 3 秒 | 设备候选地址、名字、版本。空列表正常 |
-| `devrelay pair <host:port> --name laptop` | 选已发现地址或手填，交互核验身份和一次性码，不接受明文码参数 | 设备别名和已验证身份 |
+| `devrelay discover` | 在局域网搜寻 3 秒 | 设备候选地址、名字、版本。空列表正常 |
+| `devrelay pair <host:port> --name laptop` | 选已发现地址或手填，也可传 `--fingerprint` 指定已核对指纹。一次性码只从标准输入读取 | 设备别名和已验证身份 |
 | `devrelay devices` / `devrelay unpair <别名>` | 列出或撤销本地信任，Node 托盘也可撤销 | 设备或撤销结果 |
 | `devrelay status` | 无项目时查询设备，存在项目时附带项目状态 | 连接、资源、项目、最后确认批次、故障和恢复信息 |
-| `devrelay sync --dry-run` | 无活动会话也允许，读取映射与两端清单，不启动钩子或写入目标 | 新增、覆盖、删除、保护、传输字节和警告 |
+| `devrelay sync --dry-run` | 无活动会话也允许，读取映射与两端清单，不启动钩子或写入目标 | `plans` 按映射列出发送、创建、删除、改名和保护项，另附数量与计划字节数 |
 | `devrelay start` | 创建或复用项目会话 | `state`、`reused`、`remote_workdir`、`batch` |
 | `devrelay sync` | 活动项目手动完整核对并增量覆盖 | 批次、差异计数、实际传输字节、耗时 |
 | `devrelay run [--timeout 秒] [--] 程序 [参数…]` | 在 Node 工作目录同步执行 | 标准输出、错误输出及原始退出码 |
 | `devrelay stop` | 停止该项目，允许重复调用 | 关闭原因、清理结果、是否已停止 |
 | `devrelay mcp` | 在本机提供 stdio MCP Server 给 Magpie | stdout 仅协议消息 |
-| `devrelay update-node [--package 文件]` | 推送同发行包内的 Node 或指定本地包 | 更新前后版本、检查结果与回滚状态 |
+| `devrelay update-node [--package 路径]` | 默认读取程序旁的清单，也接受目录、ZIP、带配套清单的 EXE 或 JSON | 更新前后版本、检查结果与回滚状态 |
 
 ### CLI 和 MCP 混用示例
 
@@ -42,7 +42,7 @@ devrelay run --timeout 30 pwsh -NoProfile -NonInteractive -Command Get-Location
 - CLI 加 `--raw-paths` 或 MCP 设 `map_paths=false` 可关闭本次完整路径参数转换。已知源路径命中时按最长前缀转换。任意 JSON、脚本文本或含内嵌参数的字符串保持原样。
 - `--timeout` 为正整数秒，省略时无执行超时，计时从 Node 启动命令起算。同步、网络和取消分别报告阶段。默认不交互，不支持后台任务、任务 ID 和伪终端。
 - 普通 `run` 实时透传两个字节流，正常结束即返回子进程原始退出码。对接 PowerShell 的项目脚本宜明确输出 UTF-8，避免中文乱码。其他命令默认面向人显示，加全局 `--json` 后只输出一个 UTF-8 结果。`run` 搭配 `--json` 时改为按行输出带 `stream`、`seq`、`data_base64` 的事件和最后一条终态。`mcp` 不使用该选项。
-- 管理命令成功或空列表返回 0，配置或参数问题 2，未连接或未认证 3，会话或同步问题 4，执行基础设施错误 5，超时 124，主动取消 130，结果未知 125。子进程也可能返回相同数字，自动化用末条事件的 `kind` 判别 `exit` 与 `error`。
+- 管理命令成功或空列表返回 0，配置或参数问题 2，未连接或未认证 3，会话或同步问题 4，执行基础设施错误 5，超时 124，主动取消 130，结果未知 125。子进程也可能返回相同数字，自动化用末条事件的 `kind` 判别 `exit` 与 `error`。命令行语法解析错误由 clap 直接报告在 stderr，可能没有 JSON 事件。
 - 统一错误含 `code`、`message`、`stage`、`request_id`、`retryable`、`outcome`，可带 `details`。`outcome` 取 `not_started / failed / unknown`，`retryable` 只说明同类请求能否再次尝试。结果未知不能自动重试。
 
 ```json
@@ -83,7 +83,7 @@ Magpie 只增加一个启动命令 `devrelay mcp`。台式机前端是 MCP Serve
 | `read_image` | `path: string` | 以 MCP 图片内容返回实际格式与字节，不把图片当纯文本 |
 | `list_directory` | `path: string` | 目录项、类型、大小和修改时间 |
 | `search_files` | `path: string`、`glob: string` | 符合条件的远程路径列表 |
-| `search_content` | `path: string`、`text: string`、`glob?: string` | 按字面值查找，返回文件、行号与匹配片段 |
+| `search_content` | `path: string`、`text: string`、`glob?: string`、`encoding?: string` | 按字面值查找，返回文件、行号与匹配片段 |
 | `file_info` | `path: string` | 类型、大小、修改时间、链接标志 |
 | `capture_screen` | `display_id?: string` | 指定显示器或主屏幕的图片、分辨率和采集时间 |
 | `list_windows` | 无 | 当前登录用户桌面的可见顶层窗口、窗口标识、标题、PID |
@@ -96,7 +96,7 @@ Magpie 只增加一个启动命令 `devrelay mcp`。台式机前端是 MCP Serve
 
 1. **MCP 保真**。先尝试保留工具的 `content`、`structuredContent`、`isError`、`_meta` 和图片 MIME 类型。外层 `call_tool` 不声明与各下游输出冲突的固定输出 Schema。接入层元数据使用独立命名空间，不改下游正文。不能保真的内容明确报不兼容，不静默丢弃图片或伪造成功。
 2. **失败分层**。协议格式错误按 MCP 协议返回。DevRelay 同步或执行故障用 `isError=true` 和统一错误对象。下游工具业务失败按原结果透传。`run` 的非零退出码保留在结果内，标为工具执行失败并与网络中断区分。工具发来 `pending`、`partial` 或弹窗信息仍需按下游语义处理。
-3. **输出大小**。MCP 命令默认各保留最后 256 KiB，标明截断、接收字节数和编码错误，完整长日志建议由项目落在镜像外，再用 `search_content` 和 `read_file` 定位。文件单次建议 256 KiB、图片原始字节 8 MiB，超限报告大小与建议读取方式。不得把上限冒充 EOF。Magpie 实际能力在预研中测定。
+3. **输出大小**。MCP 命令默认各保留最后 256 KiB，标明截断、接收字节数和编码错误，完整长日志建议由项目落在镜像外，再用 `search_content` 和 `read_file` 定位。文件单次文本上限 256 KiB，图片原始字节上限 8 MiB。留意 `next_line` 和 `truncated`。聚合结果另有 32 MiB 限制，Magpie 与上游客户端可能另设上限。
 4. **文件与窗口**。诊断路径支持远程绝对路径、相对工作目录的路径及显式标为本地来源的 `path_origin="local"`，默认远程，避免意外二次映射。递归搜索跳过链接。窗口标识绑定本次登录桌面和进程身份，复用或过期时报错。只在用户允许的范围内观察，默认优先游戏工具，现有 Computer Use 授权约定仍然有效，不持续采集、抢焦点、操作输入或写入剪贴板。
 5. **系统状态**。按需返回设备名、地址、往返延迟、CPU、内存、各 GPU 利用率、显存、项目盘剩余空间、电源及活动项目数。单位为毫秒、字节和百分比，附采样时间。驱动不支持则返回空值和原因，不以零代替。无历史采样服务。
 
@@ -104,8 +104,8 @@ Magpie 只增加一个启动命令 `devrelay mcp`。台式机前端是 MCP Serve
 
 按 [MCP 初始化与能力协商](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 和 [工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 实现。参考基线为 2025-11-25，实际版本与双方协商。以工具调用为第一版边界，不承诺任意下游提示词、资源订阅或客户端采样能力。
 
-- 服务注册不意味着服务已连接。第一次需要工具时启动或连接，初始化成功后枚举清单，处理分页、变更通知与缓存失效。连接失败先尝试一次重新连接。调用可能已经产生副作用时只恢复连接，不重复投递。
-- stdio 服务的工作目录由项目决定，连接键包含项目和会话代次。stdout 专供协议，stderr 用于诊断。HTTP 使用 Node 本地配置，支持 Streamable HTTP，旧版 HTTP+SSE 用独立适配并单独验证。按设备共享的端点要保留各项目请求关联与独立的下游会话状态。
+- `list_servers` 只枚举注册与连接状态。第一次需要工具时启动或连接，初始化成功后枚举清单，处理分页、变更通知与缓存失效。连接失败先尝试一次重新连接。调用可能已经产生副作用时只恢复连接，不重复投递。
+- stdio 服务的工作目录由项目决定，连接键包含项目和会话代次。stdout 专供协议，stderr 用于诊断。HTTP 使用 Node 本地配置，支持 Streamable HTTP，旧版 HTTP+SSE 用独立适配并单独验证。`scope="device"` 表示该地址指向共享端点，0.1.0 仍按项目持有客户端连接和状态。
 - 项目停止时释放其连接引用。只回收 Node 创建且归该项目所有的桥接进程，不按进程名批量终止游戏、其他项目或已有编辑器。下游取消按能力转发，无法证明操作已停止时保留未知状态。
 
 ## 3. DevRelay Skill 的执行约定

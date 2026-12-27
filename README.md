@@ -1,0 +1,111 @@
+# DevRelay
+
+台式机保留 Agent、编辑器和 Git。只有明确要求“用笔记本测试”时才启动远程会话。笔记本执行测试，台式机同步收到输出和结果。结束后停止监听，普通本机命令和 MCP 保持原样。
+
+**当前为 Windows x64 双机试用版 0.1.0。** 已在两台 Windows 电脑验证配对、镜像、命令、Magpie、真实 MCDK 桥和更新恢复。还未进入网易 MC 测试世界或和平精英 UGC 的 PIE。详见[联测记录](docs/联测记录.md)。
+
+## 1. 两端各放一个程序
+
+- **笔记本**　把 `DevRelayNode.exe` 放在当前用户可写、独立于游戏和同步目录的固定文件夹，运行后在通知区域打开设置。建议在已登录的普通用户桌面启动。需要用到的 pwsh、MCDK、MCDK 桥、编辑器和插件由笔记本提供。这里无需 Magpie、Rust 或第二个 Agent。
+- **台式机**　将整个 ZIP 解压到固定目录。保留与 `DevRelay.exe` 同目录的 `DevRelayNode.exe` 和 `DevRelayNode.json` 方便升级。控制端无托盘，首次请求按需启动后台，停止项目后空闲约 5 分钟退出。
+- **家用网络**　默认监听 TCP 43170。仅在可信专用网络放行笔记本的执行端程序，入站来源尽量限于台式机 IP。不要对公网转发端口。发现失败可以手填地址。游戏 MCP 继续监听笔记本本机。SSH 只用于本次部署测试，日常通信不依赖 SSH。
+
+配对意味着台式机能以笔记本当前用户权限执行命令、读取文件和推送程序。请只配对自己的设备，先检查项目 TOML 与钩子。`sync = true` 允许覆盖和删除目标目录内的文件，**不要指向游戏安装、唯一工程、真实存档或 DevRelay 安装目录**。
+
+## 2. 首次配对
+
+笔记本托盘选择“开始配对”，查看指纹和一次性码。台式机在解压目录打开 PowerShell 7，先运行前两行。将示例地址换成发现列表中对应笔记本的真实地址，再执行配对。根据提示输入**笔记本上显示的**指纹和配对码。一次性码有效 120 秒，最多尝试 5 次。
+
+```powershell
+$dr = (Resolve-Path .\DevRelay.exe).Path
+& $dr discover
+& $dr pair 192.168.1.25:43170 --name laptop
+& $dr devices
+& $dr --device laptop status
+```
+
+若 `discover` 为空，取笔记本 WLAN 的 IPv4 地址，加上设置中的端口。`0.0.0.0` 是监听范围，不用作连接目标。指纹不一致时停止配对，核实设备。测试用的临时身份不能用于个人安装。
+
+## 3. 做一次无游戏的最小测试
+
+台式机选一个含 `src` 的测试项目，在根目录新建 `devrelay.toml`。把示例工作目录换成笔记本上可写、允许覆盖的独立测试目录。没有需要同步的文件时可省略整个 `[[mapping]]` 段。
+
+```toml
+version = 1
+device = "laptop"
+
+[test]
+remote_workdir = 'C:\DevRelayWork\Sample'
+
+[[mapping]]
+name = "scripts"
+local = "src"
+remote = "src"
+sync = true
+exclude = ["cache/", "*.log"]
+```
+
+`local` 相对台式机项目根，`remote` 相对笔记本工作目录。这里会使笔记本 `C:\DevRelayWork\Sample\src` 的受管内容与台式机 `src` 一致，包括删除目标独有文件。源目录存在且为空时也会清空受管内容。`sync = false` 只换算路径，不复制文件。全局安装路径、MC 和 UGC 示例见[配置与同步](docs/配置与同步.md)。
+
+在同一个 PowerShell 窗口切到台式机项目根，先单独执行预览并检查删除清单。
+
+```powershell
+& $dr --json sync --dry-run
+```
+
+确认范围正确后再执行。测试会话可被 CLI 与 MCP 复用，下例只关闭自己创建的会话。
+
+```powershell
+$session = & $dr --json start | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $session.state -ne 'ready') { throw ($session | ConvertTo-Json -Depth 8) }
+try {
+    & $dr run hostname
+    if ($LASTEXITCODE) { throw '设备名查询失败' }
+    & $dr run --timeout 30 pwsh -NoProfile -NonInteractive -Command Get-Location
+    if ($LASTEXITCODE) { throw '工作目录查询失败' }
+    & $dr sync
+    if ($LASTEXITCODE) { throw '同步失败' }
+} finally {
+    if (!$session.reused) { & $dr stop }
+}
+```
+
+项目初始化完成后自动同步。需要中途取消准备脚本时，可以从另一个终端对同一项目执行 `devrelay stop`。保存后可以立即 `run` 或调用下游 MCP，DevRelay 会先重新核对两端。同步失败时返回阶段和原因并阻止本次测试。已确认落盘不代表游戏已热更新。每条命令均同步等待，CLI 实时转发标准输出、错误和退出码。没有后台任务收件箱。
+
+`DevRelay.exe` 在台式机 PATH 中时，可直接用 `devrelay run mcdk games` 检查笔记本上的 MCDK。先开始会话，并让 `mcdk.exe` 位于笔记本执行端可见的 PATH，或使用绝对路径。**不要用无参数 `mcdk` 探测安装**，启动前检查工作目录中的 `.mcdev.json`、专用测试世界和 `reset_world`。
+
+## 4. 让 Agent 通过一个 MCP 使用笔记本
+
+1. 笔记本托盘设置里按[配置示例](docs/配置与同步.md)添加 `[[mcp]]`。MC 使用笔记本桥程序的绝对路径，工作目录由项目决定。UGC 使用笔记本编辑器插件实际提供的本机 URL。保存后检查连接。
+2. 台式机在 Magpie 增加一个名为 `devrelay` 的 stdio 服务。命令为 `DevRelay.exe` 绝对路径，唯一参数是 `mcp`。使用支持本地库配置的 Magpie 时，也可以在上面的 PowerShell 窗口执行 `magpie library mcp add devrelay $dr mcp agents=codex --local`。按当前路由设置刷新工具。保留已有本机游戏服务。
+3. 需要 Agent 自动遵循流程时，将包内 `skills/devrelay` 目录作为本地 Skill 导入台式机的技能库。安装前检查同名项，避免覆盖个人配置。详见 [Skill 原文](skills/devrelay/SKILL.md)。
+4. 在台式机项目上下文说“用笔记本测试这个项目”。调用顺序为 `get_status → sync(dry_run) → begin_test → list_servers → list_tools → describe_tool → call_tool → end_test`。项目工具传台式机绝对 `project_root`。所有远程终端指令从 `devrelay run` 或对应 MCP `run` 进入。一次调用失败不会自动改在台式机运行。
+
+## 5. 排错、升级和移除
+
+| 现象 | 处理 |
+| --- | --- |
+| 连接失败 | 检查笔记本是否休眠、执行端是否正在运行、地址端口及专用网络规则。查看 `devices`、`--device laptop status` 和两端的 `operations.log` |
+| `NO_ACTIVE_TEST` / `SYNC_BLOCKED` | 核对项目根并开始会话。排查具体路径、文件锁、失联磁盘和目录联接，修好后手动 `sync`。配置改变后先停止旧会话，再重新预览和启动 |
+| `OUTCOME_UNKNOWN` / `CLEANUP_FAILED` | 检查远端日志和实际副作用。未判明结果前避免重复执行。清理脚本发生变化时核实残留进程，手动完成必要的收尾 |
+| `DESKTOP_UNAVAILABLE` | 在笔记本已登录的交互式桌面运行执行端。SSH 会话不能代替用户桌面。桌面诊断需要另行授权 |
+
+台式机状态在 `%LOCALAPPDATA%\DevRelay`，笔记本在 `%LOCALAPPDATA%\DevRelayNode`。可分别用绝对路径环境变量 `DEVRELAY_HOME` 和 `DEVRELAY_NODE_HOME` 隔离。不要共享或提交身份、配对记录和日志。项目配置丢失时用 `& $dr --project 'E:\原项目根' stop` 结束原会话。
+
+- **升级**　先停止所有远程测试。使用可信渠道取得的目标版本整包，核对包外 SHA-256。新控制端执行 `& $dr --device laptop update-node --package 'E:\发行包.zip'`。默认读取控制端旁的执行端清单。通过 `status` 核对版本、指纹和 `last_update`。相同程序会跳过。摘要能验证完整性，发行包未作代码签名。
+- **恢复**　若台式机断线，先让笔记本完成本地健康检查，再查询状态。若启用失败，更新程序尝试回滚。必要时先退出执行端，备份原安装和状态目录，核对安装目录 `.devrelay-update-<id>\plan.json` 的旧版本摘要，将对应 `previous.exe` 复制回原目录并命名为 `DevRelayNode.exe`。重启后检查状态，保留 `update.pending` 供恢复流程处理。
+- **移除**　先结束会话，执行 `& $dr unpair laptop`，确认 `remote_revoked=true`。笔记本离线时需在托盘手动撤销。取消登录自启，退出执行端，移除自己添加的防火墙规则、Magpie 条目、Skill 和程序。两端状态目录含身份信息，确认不再需要后分别处理，避免删除游戏和工程数据。
+
+## 6. 从源码构建
+
+使用 Windows x64、Rust 2024 的 MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK、CMake 和 PowerShell 7.4 以上版本。Protobuf 编译器由构建依赖提供。在源码根目录执行。
+
+```powershell
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo +nightly fmt --all --check
+pwsh -NoProfile -File scripts/Build-Release.ps1
+pwsh -NoProfile -File tests/Smoke.ps1 -Build release
+```
+
+编译产物在 `build/release`，发行包和校验文件在 `release`。脚本从明确的文件清单打包并核验 ZIP，`BUILD.json` 记录源提交、工作树状态和工具链。回环测试使用随机端口、独立的两端状态、临时项目和一个测试 MCP，结束后会自行清理。架构与接口见[技术架构](docs/技术架构.md)和[CLI 与 MCP 接口](docs/CLI与MCP接口.md)。
