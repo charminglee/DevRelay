@@ -537,6 +537,7 @@ dependencies = [
  "clap",
  "encoding_rs",
  "globset",
+ "if-addrs",
  "jsonschema",
  "process-wrap",
  "relay-core",

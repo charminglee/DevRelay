@@ -50,6 +50,25 @@ impl Access {
         Ok(code)
     }
 
+    pub fn peers(&self) -> Vec<String> {
+
+        self.peers.iter().cloned().collect()
+    }
+
+    pub fn close(&mut self) {
+
+        self.invite = None;
+    }
+
+    pub fn invitation(&self) -> Option<(&str, u64, u8)> {
+
+        let i = self.invite.as_ref()?;
+
+        let remaining = i.expires.checked_duration_since(Instant::now())?;
+
+        (i.left > 0).then_some((&i.code, remaining.as_secs() + 1, i.left))
+    }
+
     pub fn known(&self, id: &str) -> bool {
 
         self.peers.contains(id)

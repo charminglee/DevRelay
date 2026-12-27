@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+if-addrs = "0.15"
 relay-core.workspace = true
 relay-protocol.workspace = true
 relay-sync.workspace = true

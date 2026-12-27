@@ -67,11 +67,18 @@ impl Config {
 
         let cfg: Self = config::parse(&file)?;
 
-        ensure!(cfg.version == 1 && cfg.node.port != 0, "需要 version=1 和有效端口");
+        cfg.validate()?;
+
+        Ok(cfg)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+
+        ensure!(self.version == 1 && self.node.port != 0, "需要 version=1 和有效端口");
 
         let mut names = HashSet::new();
 
-        for s in &cfg.mcp {
+        for s in &self.mcp {
 
             ensure!(!s.name.is_empty() && names.insert(s.name.as_str()), "服务名为空或重复");
 
@@ -102,6 +109,15 @@ impl Config {
             }
         }
 
-        Ok(cfg)
+        Ok(())
+    }
+
+    pub fn save(&self, home: &Path) -> Result<()> {
+
+        self.validate()?;
+
+        let text = toml::to_string_pretty(self)?.replace('\n', "\r\n");
+
+        storage::write_bytes(&home.join("config.toml"), text.as_bytes())
     }
 }

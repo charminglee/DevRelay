@@ -2,6 +2,7 @@ pub mod desktop;
 pub mod metrics;
 pub mod process;
 pub mod security;
+pub mod startup;
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

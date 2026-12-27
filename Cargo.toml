@@ -54,6 +54,7 @@ tonic-prost = "0.14"
 tower = { version = "0.5", features = ["util"] }
 uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = [
+    "Win32_System_Console", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_StationsAndDesktops",
     "Win32_Storage_Xps", "Win32_System_RemoteDesktop", "Win32_Graphics_Dwm",
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization",

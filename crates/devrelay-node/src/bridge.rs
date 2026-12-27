@@ -361,6 +361,20 @@ impl Session {
     }
 }
 
+pub async fn probe(server: &Server, cwd: &Path) -> Result<usize> {
+
+    let mut slot = Slot::default();
+
+    let (_, tools) = slot.ready(server, cwd).await?;
+
+    if let Some(link) = slot.connection.take() {
+
+        link.close().await;
+    }
+
+    Ok(tools.len())
+}
+
 impl Node {
     pub fn registered(&self, peer: &str, r: &Request) -> Result<Value> {
 

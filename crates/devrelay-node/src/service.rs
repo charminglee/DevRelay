@@ -18,6 +18,7 @@ use crate::journal::Journal;
 use crate::session::Sessions;
 
 pub struct Node {
+    pub shutdown: tokio_util::sync::CancellationToken,
     pub home:     PathBuf,
     pub id:       String,
     pub access:   Mutex<Access>,
@@ -29,6 +30,7 @@ impl Node {
     pub fn new(home: PathBuf, id: String) -> Result<Self> {
 
         Ok(Self {
+            shutdown: tokio_util::sync::CancellationToken::new(),
             access: Mutex::new(Access::load(&home)?),
             sessions: Mutex::default(),
             journal: Journal::open(&home)?,
@@ -40,6 +42,25 @@ impl Node {
     pub fn log(&self, line: &str) {
 
         let _ = storage::audit(&self.home, line);
+    }
+
+    pub async fn revoke(&self, peer: &str) -> Result<()> {
+
+        self.access.lock().unwrap().revoke(&self.home, peer)?;
+
+        let mut errors = Vec::new();
+
+        for s in self.sessions().into_iter().filter(|s| s.peer == peer && s.active()) {
+
+            if let Err(e) = s.end(self, "unpair").await {
+
+                errors.push(e.to_string());
+            }
+        }
+
+        ensure!(errors.is_empty(), "设备已撤销，部分项目清理失败 {}", errors.join(", "));
+
+        Ok(())
     }
 
     async fn handle(
@@ -115,12 +136,7 @@ impl Node {
             },
             "unpair" => {
 
-                self.access.lock().unwrap().revoke(&self.home, peer)?;
-
-                for s in self.sessions().into_iter().filter(|s| s.peer == peer && s.active()) {
-
-                    s.end(self, "unpair").await?;
-                }
+                self.revoke(peer).await?;
 
                 Ok(json!({"revoked":true}))
             },

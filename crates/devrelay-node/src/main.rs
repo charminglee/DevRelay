@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+
 mod access;
 mod bridge;
 mod command;
@@ -9,6 +11,7 @@ mod service;
 mod session;
 mod sse;
 mod sync;
+mod tray;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -42,7 +45,34 @@ struct Options {
 
 async fn main() -> Result<()> {
 
+    if std::env::args_os()
+        .skip(1)
+        .any(|s| s == "--console" || s == "--help" || s == "--version")
+    {
+
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+
+        unsafe {
+
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+
     let opts = Options::parse();
+
+    let console = opts.console;
+
+    let result = run(opts).await;
+
+    if !console && let Err(e) = &result {
+
+        tray::report_error(&format!("{e:#}"));
+    }
+
+    result
+}
+
+async fn run(opts: Options) -> Result<()> {
 
     transport::init();
 
@@ -94,13 +124,51 @@ async fn main() -> Result<()> {
 
     node.log(&format!("listen {address}"));
 
-    Server::builder()
-        .add_service(RelayServer::new(service::Endpoint(node)))
-        .serve_with_incoming_shutdown(incoming, async {
+    let tray = if !opts.console {
 
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+        let service = node.clone();
+
+        let runtime = tokio::runtime::Handle::current();
+
+        Some(std::thread::Builder::new().name("tray".into()).spawn(move || {
+
+            let result = tray::run(&service, address, runtime);
+
+            service.shutdown.cancel();
+
+            result
+        })?)
+    } else {
+
+        None
+    };
+
+    let server = Server::builder()
+        .add_service(RelayServer::new(service::Endpoint(node.clone())))
+        .serve_with_incoming(incoming);
+
+    let result = tokio::select! {
+        result=server=>result,
+        _=tokio::signal::ctrl_c()=>Ok(()),
+        _=node.shutdown.cancelled()=>Ok(()),
+    };
+
+    node.shutdown.cancel();
+
+    for session in node.sessions().into_iter().filter(|s| s.active()) {
+
+        if let Err(e) = session.end(&node, "shutdown").await {
+
+            node.log(&format!("{} shutdown: {e}", session.epoch));
+        }
+    }
+
+    if let Some(thread) = tray {
+
+        thread.join().map_err(|_| anyhow::anyhow!("托盘线程异常退出"))??;
+    }
+
+    result?;
 
     Ok(())
 }
