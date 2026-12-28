@@ -541,6 +541,12 @@ impl Node {
                     operation().stage("DESKTOP_UNAVAILABLE", "desktop")
                 })
                 .await?
+                .inspect_err(|error| {
+                    if r.op == "capture_window" {
+
+                        self.log(&format!("{} capture_window {error}", r.id));
+                    }
+                })
             },
             "heartbeat" => Ok(session.status()),
             "ready" => session.ready(self, r).await,

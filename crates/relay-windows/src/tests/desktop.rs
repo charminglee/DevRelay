@@ -23,3 +23,60 @@ fn bgra_channels_are_converted_and_alpha_is_ignored() {
 
     assert_eq!(rgb, [3, 4, 5, 7, 8, 9]);
 }
+
+#[test]
+
+fn print_window_clears_stale_error_and_reports_missing_diagnostics() {
+
+    unsafe {
+
+        SetLastError(5);
+    }
+
+    let error = print_window(|| 0).unwrap_err().to_string();
+
+    assert!(error.contains("GetLastError=0"));
+
+    assert!(error.contains("未提供扩展错误信息"));
+}
+
+#[test]
+
+fn print_window_preserves_error_as_a_clue_only() {
+
+    let error = print_window(|| unsafe {
+
+        SetLastError(5);
+
+        0
+    })
+    .unwrap_err();
+
+    unsafe {
+
+        SetLastError(0);
+    }
+
+    let message = error.to_string();
+
+    assert!(message.contains("PrintWindow"));
+
+    assert!(message.contains("GetLastError=5"));
+
+    assert!(message.contains("仅供诊断"));
+
+    assert!(!message.contains("权限"));
+}
+
+#[test]
+
+fn print_window_success_ignores_last_error() {
+
+    print_window(|| unsafe {
+
+        SetLastError(5);
+
+        1
+    })
+    .unwrap();
+}

@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, GetLastError, HWND, LPARAM, RECT, SetLastError};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Storage::Xps::PrintWindow;
@@ -378,6 +378,31 @@ fn encode(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn print_window(call: impl FnOnce() -> i32) -> Result<()> {
+
+    unsafe {
+
+        SetLastError(0);
+    }
+
+    if call() != 0 {
+
+        return Ok(());
+    }
+
+    let code = unsafe {
+
+        GetLastError()
+    };
+
+    if code == 0 {
+
+        bail!("PrintWindow 失败，GetLastError=0，系统未提供扩展错误信息");
+    }
+
+    bail!("PrintWindow 失败，GetLastError={code}，错误码仅供诊断，无法据此确定原因")
+}
+
 fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
 
     let w = rect.right - rect.left;
@@ -423,19 +448,22 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
 
             ensure!(!old.is_null(), "选择图像缓冲区失败");
 
-            let ok = if let Some(hwnd) = window {
+            let capture = if let Some(hwnd) = window {
 
-                PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT)
+                print_window(|| PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT))
+            } else if BitBlt(dc, 0, 0, w, h, screen, rect.left, rect.top, SRCCOPY | CAPTUREBLT) == 0 {
+
+                Err(anyhow!("捕获失败，请核实窗口权限和桌面状态"))
             } else {
 
-                BitBlt(dc, 0, 0, w, h, screen, rect.left, rect.top, SRCCOPY | CAPTUREBLT)
+                Ok(())
             };
 
             GdiFlush();
 
             SelectObject(dc, old);
 
-            ensure!(ok != 0, "捕获失败，请核实窗口权限和桌面状态");
+            capture?;
 
             let bytes = std::slice::from_raw_parts(data.cast(), w as usize * h as usize * 4);
 
