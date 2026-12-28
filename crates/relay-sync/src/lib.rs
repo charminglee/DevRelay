@@ -43,7 +43,6 @@ pub type Plans = BTreeMap<String, Plan>;
 
 impl Plan {
     pub fn changed(&self) -> bool {
-
         self.create_root
             || !self.send.is_empty()
             || !self.remove.is_empty()
@@ -52,7 +51,6 @@ impl Plan {
     }
 
     fn compare(source: &Tree, dest: &Tree) -> Result<Self> {
-
         let mut plan = Self {
             target_digest: blake3::hash(&serde_json::to_vec(dest)?).to_hex().to_string(),
             local_files: source.entries.values().filter(|e| !e.dir()).count(),
@@ -66,7 +64,6 @@ impl Plan {
 
         // 目标扫描已逐项检查名称和类型。无保护项且清单完全相同时无需再生成逐项差异。
         if plan.protected.is_empty() && source.entries == dest.entries {
-
             plan.matched = plan.local_files;
 
             return Ok(plan);
@@ -75,7 +72,6 @@ impl Plan {
         let protected: BTreeSet<_> = plan.protected.iter().map(|p| key(p)).collect();
 
         for (index, entry) in &source.entries {
-
             fs::checked_name(&entry.path)?;
 
             ensure!(index == &key(&entry.path), "清单路径不一致");
@@ -91,16 +87,12 @@ impl Plan {
             if let Some(before) = old
                 && before.dir() == entry.dir()
             {
-
                 if before.path.file_name() != entry.path.file_name() {
-
                     plan.rename.push((before.path.clone(), entry.path.clone()));
                 }
 
                 if before.hash == entry.hash && before.size == entry.size {
-
                     if !entry.dir() {
-
                         plan.matched += 1;
                     }
 
@@ -109,33 +101,26 @@ impl Plan {
             }
 
             if entry.dir() {
-
                 plan.dirs.push(entry.path.clone());
             } else {
-
                 plan.send.push(entry.clone());
 
                 if old.is_some_and(|e| !e.dir()) {
-
                     plan.modified += 1;
                 } else {
-
                     plan.missing += 1;
                 }
             }
         }
 
         for (index, before) in &dest.entries {
-
             let after = source.entries.get(index);
 
             if after.is_some_and(|e| e.dir() == before.dir()) {
-
                 continue;
             }
 
             if before.dir() && plan.protected.iter().any(|p| under(p, &before.path).is_some()) {
-
                 ensure!(after.is_none(), "不能替换含保护文件的目录 {}", before.path.display());
 
                 continue;
@@ -144,7 +129,6 @@ impl Plan {
             plan.remove.push(before.path.clone());
 
             if !before.dir() {
-
                 plan.unexpected += 1;
             }
         }
@@ -161,9 +145,7 @@ impl Plan {
 }
 
 pub fn prepare_workdir(project: &Project, state: &Path) -> Result<()> {
-
     for m in project.mapping.iter().filter(|m| m.sync) {
-
         fs::check_target(&m.remote, state)?;
 
         fs::present(&m.remote)?;
@@ -175,19 +157,15 @@ pub fn prepare_workdir(project: &Project, state: &Path) -> Result<()> {
 }
 
 pub fn plan(p: &Project, manifest: &Manifest, state: &Path) -> Result<Plans> {
-
     Ok(Index::default().plan(p, manifest, state)?.0)
 }
 
 impl Index {
     pub fn plan(&self, p: &Project, manifest: &Manifest, state: &Path) -> Result<(Plans, Counts)> {
-
         self.scan(|scan| {
-
             let mut plans = BTreeMap::new();
 
             for m in p.mapping.iter().filter(|m| m.sync) {
-
                 fs::check_target(&m.remote, state)?;
 
                 let source = manifest.get(&m.name).context("清单缺少映射")?;
@@ -209,7 +187,6 @@ impl Index {
 }
 
 pub fn summary(plans: &Plans, preview: bool) -> Value {
-
     let bytes: u64 = plans.values().flat_map(|p| p.send.iter().map(|e| e.size)).sum();
 
     let mut result = json!({
@@ -223,7 +200,6 @@ pub fn summary(plans: &Plans, preview: bool) -> Value {
     });
 
     if preview {
-
         result["plans"] = json!(plans);
     }
 

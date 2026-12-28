@@ -29,7 +29,6 @@ pub struct Node {
 
 impl Node {
     pub fn new(home: PathBuf, id: String) -> Result<Self> {
-
         Ok(Self {
             shutdown: tokio_util::sync::CancellationToken::new(),
             maintenance: crate::update::Maintenance::default(),
@@ -42,20 +41,16 @@ impl Node {
     }
 
     pub fn log(&self, line: &str) {
-
         let _ = storage::audit(&self.home, line);
     }
 
     pub async fn revoke(&self, peer: &str) -> Result<()> {
-
         self.access.lock().unwrap().revoke(&self.home, peer)?;
 
         let mut errors = Vec::new();
 
         for s in self.sessions().into_iter().filter(|s| s.peer == peer && s.active()) {
-
             if let Err(e) = s.end(self, "unpair").await {
-
                 errors.push(e.to_string());
             }
         }
@@ -72,16 +67,13 @@ impl Node {
         _input: &mut Streaming<Frame>,
         _tx: &Output,
     ) -> Result<Value> {
-
         let denied = || Fault::new("UNAUTHORIZED", "auth", "该控制端未获授权");
 
         if request.op == "health" && peer == self.id {
-
             return self.version();
         }
 
         if request.op == "pair" {
-
             self.access.lock().unwrap().pair(
                 &self.home,
                 peer,
@@ -96,7 +88,6 @@ impl Node {
 
         match request.op.as_str() {
             "hello" => {
-
                 ensure!(
                     request.args["major"] == PROTOCOL_MAJOR,
                     Fault::new("INCOMPATIBLE", "hello", "协议主版本不兼容")
@@ -111,7 +102,6 @@ impl Node {
                 self.version()
             },
             "status" => {
-
                 let root = relay_core::config::key(std::path::Path::new(&request.root));
 
                 let sessions = self.sessions();
@@ -121,7 +111,6 @@ impl Node {
                 let path = project
                     .map(|s| s.project.test.remote_workdir.clone())
                     .or_else(|| {
-
                         request.args["workdir"]
                             .as_str()
                             .map(std::path::PathBuf::from)
@@ -134,10 +123,8 @@ impl Node {
                 let active = sessions.iter().filter(|s| s.active()).count();
 
                 let last = if root.is_empty() {
-
                     None
                 } else {
-
                     self.journal
                         .last(peer, &root)?
                         .map(|(epoch, state)| json!({"epoch":epoch,"state":state}))
@@ -150,7 +137,6 @@ impl Node {
                 )
             },
             "unpair" => {
-
                 self.revoke(peer).await?;
 
                 Ok(json!({"revoked":true}))
@@ -159,7 +145,6 @@ impl Node {
             "update_status" => self.update_status(),
             "update" => self.update(peer, request, _input, _tx).await,
             "begin" => {
-
                 let gate = self.maintenance.switching.lock().unwrap();
 
                 ensure!(
@@ -172,7 +157,6 @@ impl Node {
             "inspect" => self.journal.inspect(peer, request.arg("target")?),
             "last" => Ok(json!({"last":self.journal.last(peer,&request.root)?})),
             "verify_path" => {
-
                 let mut preview = request.clone();
 
                 preview.op = "preview".into();
@@ -196,7 +180,6 @@ impl Node {
     }
 
     async fn serve(&self, peer: &str, mut input: Streaming<Frame>, tx: &Output, id: &mut String) -> Result<()> {
-
         let first = tokio::time::timeout(Duration::from_secs(10), input.message())
             .await??
             .ok_or_else(|| Status::invalid_argument("缺少请求"))?;
@@ -218,7 +201,6 @@ impl Node {
         );
 
         if mutating {
-
             ensure!(
                 self.access.lock().unwrap().known(peer),
                 Fault::new("UNAUTHORIZED", "auth", "未授权")
@@ -230,14 +212,12 @@ impl Node {
         let result = self.handle(peer, &req, &mut input, tx).await;
 
         if mutating {
-
             self.journal.complete(peer, &req, &result)?;
         }
 
         let result = result?;
 
         if !matches!(req.op.as_str(), "hello" | "heartbeat" | "status") {
-
             self.log(&format!("{} {} peer={} completed", req.id, req.op, &peer[..12]));
         }
 
@@ -256,7 +236,6 @@ impl Relay for Endpoint {
         &self,
         request: tonic::Request<Streaming<Frame>>,
     ) -> Result<Response<Self::ExchangeStream>, Status> {
-
         let certs = request
             .peer_certs()
             .ok_or_else(|| Status::unauthenticated("缺少证书"))?;
@@ -268,11 +247,9 @@ impl Relay for Endpoint {
         let node = self.0.clone();
 
         tokio::spawn(async move {
-
             let mut id = String::new();
 
             if let Err(e) = node.serve(&peer, request.into_inner(), &tx, &mut id).await {
-
                 let fault = Fault::wrap(&e, "NODE_ERROR", "node", &id);
 
                 node.log(&format!("{} {} {}", id, fault.stage, fault.code));

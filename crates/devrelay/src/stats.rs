@@ -31,7 +31,6 @@ pub struct Timing {
 
 impl Timing {
     pub fn synced(&mut self, summary: &Value) {
-
         self.manifest_reused = summary["manifest_reused"] == true;
 
         self.batch = summary["batch"].as_u64().unwrap_or(self.batch);
@@ -51,9 +50,7 @@ impl Timing {
             "files",
             "deletions",
         ] {
-
             if let Some(n) = summary[field].as_u64() {
-
                 *self.sync.entry(field).or_default() += n;
             }
         }
@@ -72,7 +69,6 @@ struct Counts {
 
 impl Counts {
     fn add(&mut self, sample: &Timing) {
-
         self.calls += 1;
 
         self.failures += u64::from(sample.error.is_some());
@@ -100,15 +96,12 @@ pub struct Statistics(Mutex<BTreeMap<String, Session>>);
 
 impl Statistics {
     pub fn record(&self, root: &str, epoch: &str, sample: Timing) {
-
         let mut sessions = self.0.lock().unwrap();
 
         let state = sessions.entry(root.to_owned()).or_default();
 
         if state.epoch != epoch {
-
             if !state.epoch.is_empty() && sample.operation != "start" {
-
                 return;
             }
 
@@ -127,7 +120,6 @@ impl Statistics {
             .add(&sample);
 
         if state.samples.len() == WINDOW {
-
             state.samples.pop_front();
         }
 
@@ -135,7 +127,6 @@ impl Statistics {
     }
 
     pub fn report(&self, root: &str) -> Result<Value> {
-
         let sessions = self.0.lock().unwrap();
 
         let state = sessions
@@ -170,7 +161,6 @@ impl Statistics {
 
 impl Timing {
     pub fn finish(mut self, req: &Request, start: Instant, result: &Result<Value>) -> Self {
-
         self.total_ms = start.elapsed().as_millis() as u64;
 
         self.request_id = req.id.clone();
@@ -178,7 +168,6 @@ impl Timing {
         self.operation = req.op.clone();
 
         if req.op == "call_tool" {
-
             let server = req.args["server"].as_str().unwrap_or_default();
 
             let tool = req.args["tool"].as_str().unwrap_or_default();
@@ -188,7 +177,6 @@ impl Timing {
 
         match result {
             Err(e) => {
-
                 let fault = e.downcast_ref::<Fault>();
 
                 self.error = Some(fault.map_or("ERROR", |f| f.code.as_str()).to_owned());
@@ -196,11 +184,9 @@ impl Timing {
                 self.error_stage = fault.map(|f| f.stage.clone());
             },
             Ok(v) if req.op == "run" => {
-
                 self.command_ms = v["duration_ms"].as_u64();
 
                 if v["exit_code"] != 0 {
-
                     self.error = Some("NONZERO_EXIT".into());
                 }
             },

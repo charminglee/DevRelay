@@ -15,12 +15,10 @@ pub const PROTOCOL_MAJOR: u32 = 1;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn new_id() -> String {
-
     Uuid::new_v4().simple().to_string()
 }
 
 pub fn now() -> u64 {
-
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -28,7 +26,6 @@ pub fn now() -> u64 {
 }
 
 pub fn home(node: bool) -> Result<PathBuf> {
-
     let key = if node { "DEVRELAY_NODE_HOME" } else { "DEVRELAY_HOME" };
 
     let path = match std::env::var_os(key) {
@@ -63,7 +60,6 @@ pub struct Request {
 
 impl Request {
     pub fn new(op: &str, args: Value) -> Self {
-
         Self {
             id: new_id(),
             op: op.into(),
@@ -76,7 +72,6 @@ impl Request {
     }
 
     pub fn arg(&self, key: &str) -> Result<&str> {
-
         self.args
             .get(key)
             .and_then(Value::as_str)
@@ -97,7 +92,6 @@ pub struct Run {
 
 impl Run {
     pub fn validate(&self) -> Result<()> {
-
         ensure!(!self.program.trim().is_empty(), "程序名不能为空");
 
         ensure!(
@@ -106,7 +100,6 @@ impl Run {
         );
 
         if let Some(t) = self.timeout_s {
-
             ensure!((1..=u32::MAX as u64).contains(&t), "超时必须为正整数秒");
         }
 

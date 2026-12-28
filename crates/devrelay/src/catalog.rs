@@ -10,23 +10,19 @@ pub struct Definition {
 }
 
 pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
-
     let mut tools = BTreeMap::new();
 
     let mut reads = Vec::new();
 
     let mut add = |name: &'static str, description: &'static str, fields: &[&str]| -> Result<()> {
-
         let mut props = serde_json::Map::new();
 
         let mut required = Vec::new();
 
         let mut field = |item: &str| {
-
             let key = item.trim_end_matches('?');
 
             if key == item {
-
                 required.push(key.to_owned());
             }
 
@@ -40,7 +36,6 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 }),
                 "from_end" => json!({"type":"boolean","default":false,"description":"无游标时从当前文件末尾开始"}),
                 "timeout_ms" if name == "wait_for_content" => {
-
                     json!({"type":"integer","minimum":1,"maximum":300000,"default":30000})
                 },
                 "requests" if name == "batch_read" => json!({
@@ -50,7 +45,6 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 "dry_run" | "map_paths" | "if_idle" | "wait" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
                 "timeout_s" | "line_count" | "start_line" => {
-
                     json!({"type":"integer","minimum":1,"maximum":4294967295u64})
                 },
                 "path_origin" => json!({"type":"string","enum":["remote","local"],"default":"remote"}),
@@ -61,17 +55,14 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
         };
 
         if matches!(name, "get_status" | "list_servers") {
-
             field("project_root?");
 
             field("device?");
         } else {
-
             field("project_root");
         }
 
         for item in fields {
-
             field(item);
         }
 
@@ -79,14 +70,12 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
             name,
             "list_servers" | "list_tools" | "list_directory" | "search_files" | "search_content" | "list_windows"
         ) {
-
             field("cursor?");
 
             field("limit?");
         }
 
         if name != "verify" && (fields.contains(&"path") || fields.contains(&"paths")) {
-
             field("path_origin?");
         }
 
@@ -96,7 +85,6 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
             name,
             "file_info" | "read_file" | "tail_file" | "list_directory" | "search_files" | "search_content"
         ) {
-
             props.remove("project_root");
 
             required.retain(|key| key != "project_root");

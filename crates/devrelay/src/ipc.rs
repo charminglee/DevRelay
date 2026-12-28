@@ -17,14 +17,12 @@ use tokio_util::sync::CancellationToken;
 use crate::controller::Controller;
 
 fn name(home: &Path, sid: &str) -> String {
-
     let hash = fingerprint(home.as_os_str().as_encoded_bytes());
 
     format!(r"\\.\pipe\devrelay-v1-{sid}-{}", &hash[..16])
 }
 
 async fn connect(home: &Path) -> Result<NamedPipeClient> {
-
     let pipe = name(home, &current_sid()?);
 
     let start = Instant::now();
@@ -32,13 +30,10 @@ async fn connect(home: &Path) -> Result<NamedPipeClient> {
     let mut launched = false;
 
     loop {
-
         match ClientOptions::new().open(&pipe) {
             Ok(client) => return Ok(client),
             Err(e) if matches!(e.raw_os_error(), Some(2 | 231)) && start.elapsed() < Duration::from_secs(8) => {
-
                 if !launched && e.raw_os_error() == Some(2) {
-
                     relay_windows::process::start_daemon()?;
 
                     launched = true;
@@ -52,14 +47,12 @@ async fn connect(home: &Path) -> Result<NamedPipeClient> {
 }
 
 pub async fn invoke(home: &Path, req: &Request, mut sink: impl FnMut(&str, &[u8]) -> Result<()>) -> Result<Value> {
-
     let mut pipe = connect(home).await.stage("UNAVAILABLE", "pipe.connect")?;
 
     // 旧后台不认识等待语义，必须在派发可能带副作用的调用之前拒绝。
     let wait;
 
     let wire = if req.op == "call_tool" && req.args["wait"] == true {
-
         wait = Request {
             op: "call_tool_wait".into(),
             ..req.clone()
@@ -67,7 +60,6 @@ pub async fn invoke(home: &Path, req: &Request, mut sink: impl FnMut(&str, &[u8]
 
         &wait
     } else {
-
         req
     };
 
@@ -76,14 +68,12 @@ pub async fn invoke(home: &Path, req: &Request, mut sink: impl FnMut(&str, &[u8]
     let mut parts = Parts::default();
 
     loop {
-
         let msg = Frame::read(&mut pipe).await.stage("OUTCOME_UNKNOWN", "pipe.receive")?;
 
         match msg.kind.as_str() {
             "stdout" | "stderr" => sink(&msg.kind, &msg.data)?,
             _ => {
                 if let Some(v) = parts.push(msg)? {
-
                     return Ok(v);
                 }
             },
@@ -92,7 +82,6 @@ pub async fn invoke(home: &Path, req: &Request, mut sink: impl FnMut(&str, &[u8]
 }
 
 pub async fn serve(home: PathBuf) -> Result<()> {
-
     let _lock = storage::lock(&home.join("controller.lock"))?;
 
     let sid = current_sid()?;
@@ -100,9 +89,7 @@ pub async fn serve(home: PathBuf) -> Result<()> {
     let pipe = name(&home, &sid);
 
     let create = |first| {
-
         with_user_acl(&sid, |attributes| unsafe {
-
             ServerOptions::new()
                 .first_pipe_instance(first)
                 .reject_remote_clients(true)
@@ -121,7 +108,6 @@ pub async fn serve(home: PathBuf) -> Result<()> {
     let mut last = Instant::now();
 
     loop {
-
         tokio::select! {
             result=listener.connect()=>{
                 result?;
@@ -145,7 +131,6 @@ pub async fn serve(home: PathBuf) -> Result<()> {
 }
 
 async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result<()> {
-
     let first = tokio::time::timeout(Duration::from_secs(10), Frame::read(&mut pipe)).await??;
 
     ensure!(first.kind == "request", "缺少请求");
@@ -159,7 +144,6 @@ async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result
     let mut buf = [0];
 
     let monitor = async {
-
         let _ = read.read(&mut buf).await;
 
         cancel.cancel();
@@ -168,7 +152,6 @@ async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
 
     let operation = async {
-
         let value = state.handle(&request, tx, cancel.clone()).await?;
 
         let bytes = serde_json::to_vec(&value)?;
@@ -181,7 +164,6 @@ async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result
     tokio::pin!(operation, monitor);
 
     let result = loop {
-
         tokio::select! {
             biased;
             _=&mut monitor,if !cancel.is_cancelled()=>{},
@@ -193,22 +175,18 @@ async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result
     };
 
     if cancel.is_cancelled() {
-
         return Ok(());
     }
 
     while let Some(frame) = rx.recv().await {
-
         frame.write(&mut out).await?;
     }
 
     match result {
         Ok(bytes) => {
-
             let mut data = &bytes[..];
 
             while data.len() > CHUNK {
-
                 Frame::bytes("part", data[..CHUNK].to_vec()).write(&mut out).await?;
 
                 data = &data[CHUNK..];
@@ -217,7 +195,6 @@ async fn serve_one(state: &Arc<Controller>, mut pipe: NamedPipeServer) -> Result
             Frame::bytes("result", data.to_vec()).write(&mut out).await?;
         },
         Err(e) => {
-
             let fault = Fault::wrap(&e, "CONFIG", "controller", &request.id);
 
             let _ = storage::audit(&state.home, &format!("{} {} {}", request.id, fault.code, fault.stage));

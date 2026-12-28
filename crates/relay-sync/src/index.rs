@@ -12,7 +12,6 @@ use crate::fs::{Stamp, file_hash, probe};
 
 // 所有项目共享线程预算，给游戏和编辑器留出计算资源。
 static POOL: LazyLock<Result<ThreadPool, ThreadPoolBuildError>> = LazyLock::new(|| {
-
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
 
     ThreadPoolBuilder::new().num_threads((cpus / 2).clamp(1, 8)).build()
@@ -44,14 +43,12 @@ struct Barrier {
 
 impl Barrier {
     fn changed(&mut self) {
-
         self.confirmed = None;
 
         self.invalidated = Some(Instant::now());
     }
 
     fn reset(&mut self) {
-
         self.changed();
 
         self.full = true;
@@ -83,7 +80,6 @@ pub(crate) struct Scan<'a>(Mutex<Working<'a>>);
 
 impl Index {
     pub fn remember_manifest(&self, manifest: Arc<Manifest>) -> Result<String> {
-
         let digest = blake3::hash(&serde_json::to_vec(manifest.as_ref())?)
             .to_hex()
             .to_string();
@@ -91,7 +87,6 @@ impl Index {
         let mut barrier = self.0.barrier.lock().unwrap();
 
         if !barrier.full {
-
             barrier.manifest = Some((digest.clone(), manifest));
         }
 
@@ -99,23 +94,19 @@ impl Index {
     }
 
     pub fn last_manifest(&self) -> Option<(String, Arc<Manifest>)> {
-
         self.0.barrier.lock().unwrap().manifest.clone()
     }
 
     pub fn mark_changed(&self) {
-
         self.0.barrier.lock().unwrap().changed();
     }
 
     pub fn mark_paths(&self, paths: &[PathBuf]) {
-
         const LIMIT: usize = 1024;
 
         let mut barrier = self.0.barrier.lock().unwrap();
 
         if paths.is_empty() || paths.len() > LIMIT || paths.iter().any(|p| !p.is_absolute()) {
-
             barrier.reset();
 
             return;
@@ -124,18 +115,15 @@ impl Index {
         barrier.changed();
 
         if !barrier.full {
-
             barrier.dirty.extend(paths.iter().map(|p| key(p)));
 
             if barrier.dirty.len() > LIMIT {
-
                 barrier.reset();
             }
         }
     }
 
     pub fn clear(&self) {
-
         let mut entries = self.0.entries.lock().unwrap();
 
         *entries = HashMap::new();
@@ -144,12 +132,10 @@ impl Index {
     }
 
     pub fn invalidate(&self) {
-
         self.0.barrier.lock().unwrap().reset();
     }
 
     pub fn confirm(&self, started: Instant, batch: u64) {
-
         let mut barrier = self.0.barrier.lock().unwrap();
 
         // 扫描期间出现的变化不能被这次扫描的迟到确认覆盖。
@@ -158,13 +144,11 @@ impl Index {
             && barrier.invalidated.is_none_or(|at| at < started)
             && barrier.confirmed.is_none_or(|(previous, _)| previous <= started)
         {
-
             barrier.confirmed = Some((started, batch));
         }
     }
 
     pub fn confirmed_since(&self, arrived: Instant, batch: u64) -> bool {
-
         self.0
             .barrier
             .lock()
@@ -174,7 +158,6 @@ impl Index {
     }
 
     pub fn changes_confirmed(&self, batch: u64) -> bool {
-
         // 普通目录通知会先清除确认，因此仅能合并最后一次通知之后的成功核对。
 
         self.0
@@ -186,34 +169,27 @@ impl Index {
     }
 
     pub(crate) fn scan<T: Send>(&self, visit: impl FnOnce(&Scan<'_>) -> Result<T>+Send) -> Result<(T, Counts)> {
-
         let pool = POOL.as_ref().map_err(|error| anyhow!("启动同步线程失败 {error}"))?;
 
         let mut entries = self.0.entries.lock().unwrap();
 
         // 只取走本次扫描开始前的通知，扫描期间到达的变化留给下一轮复核。
         let (full, dirty) = {
-
             let mut barrier = self.0.barrier.lock().unwrap();
 
             (std::mem::take(&mut barrier.full), std::mem::take(&mut barrier.dirty))
         };
 
         if full {
-
             entries.clear();
         } else if !dirty.is_empty() {
-
             entries.retain(|path, _| {
-
                 let normalized = key(path);
 
                 let mut candidate = normalized.as_str();
 
                 while !dirty.contains(candidate) {
-
                     let Some((parent, _)) = candidate.rsplit_once('/') else {
-
                         return true;
                     };
 
@@ -246,17 +222,14 @@ impl Index {
 
 impl Scan<'_> {
     pub fn digest(&self, path: PathBuf, indexed: bool) -> Result<(u64, String)> {
-
         let (file, size, stamp) = probe(&path, indexed)?;
 
         if let Some(stamp) = &stamp {
-
             let mut state = self.0.lock().unwrap();
 
             if let Some(record) = state.entries.get_mut(&path)
                 && &record.stamp == stamp
             {
-
                 record.seen = true;
 
                 let hash = record.hash.clone();
@@ -274,7 +247,6 @@ impl Scan<'_> {
         state.counts.hashed += 1;
 
         if let Some(stamp) = stamp {
-
             state.entries.insert(
                 path,
                 Record {

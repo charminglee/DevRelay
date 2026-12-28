@@ -18,7 +18,6 @@ use windows_sys::Win32::System::Threading::GetSystemTimes;
 use crate::wide;
 
 fn cpu() -> Result<(u64, u64)> {
-
     let mut idle = FILETIME::default();
 
     let mut kernel = FILETIME::default();
@@ -26,10 +25,7 @@ fn cpu() -> Result<(u64, u64)> {
     let mut user = FILETIME::default();
 
     ensure!(
-        unsafe {
-
-            GetSystemTimes(&mut idle, &mut kernel, &mut user)
-        } != 0,
+        unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0,
         io::Error::last_os_error()
     );
 
@@ -39,19 +35,12 @@ fn cpu() -> Result<(u64, u64)> {
 }
 
 fn ram() -> Result<Value> {
-
     let mut m = MEMORYSTATUSEX {
         dwLength: size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
     };
 
-    ensure!(
-        unsafe {
-
-            GlobalMemoryStatusEx(&mut m)
-        } != 0,
-        io::Error::last_os_error()
-    );
+    ensure!(unsafe { GlobalMemoryStatusEx(&mut m) } != 0, io::Error::last_os_error());
 
     Ok(
         json!({"total_bytes":m.ullTotalPhys,"available_bytes":m.ullAvailPhys,"used_bytes":m.ullTotalPhys-m.ullAvailPhys,"percent":m.dwMemoryLoad}),
@@ -59,7 +48,6 @@ fn ram() -> Result<Value> {
 }
 
 fn disk(dir: &Path) -> Result<Value> {
-
     let mut free = 0;
 
     let mut total = 0;
@@ -67,10 +55,7 @@ fn disk(dir: &Path) -> Result<Value> {
     let target = dir.ancestors().find(|p| p.is_dir()).unwrap_or(dir);
 
     ensure!(
-        unsafe {
-
-            GetDiskFreeSpaceExW(wide(target).as_ptr(), &mut free, &mut total, null_mut())
-        } != 0,
+        unsafe { GetDiskFreeSpaceExW(wide(target).as_ptr(), &mut free, &mut total, null_mut()) } != 0,
         io::Error::last_os_error()
     );
 
@@ -78,16 +63,9 @@ fn disk(dir: &Path) -> Result<Value> {
 }
 
 fn power() -> Result<Value> {
-
     let mut p = SYSTEM_POWER_STATUS::default();
 
-    ensure!(
-        unsafe {
-
-            GetSystemPowerStatus(&mut p)
-        } != 0,
-        io::Error::last_os_error()
-    );
+    ensure!(unsafe { GetSystemPowerStatus(&mut p) } != 0, io::Error::last_os_error());
 
     Ok(json!({"ac":(p.ACLineStatus<2).then_some(p.ACLineStatus==1),
         "battery_percent":(p.BatteryLifePercent<=100).then_some(p.BatteryLifePercent),
@@ -103,9 +81,7 @@ struct Counters {
 
 impl Drop for Counters {
     fn drop(&mut self) {
-
         unsafe {
-
             PdhCloseQuery(self.query);
         }
     }
@@ -113,13 +89,9 @@ impl Drop for Counters {
 
 impl Counters {
     fn begin() -> Result<Self> {
-
         let mut q = null_mut();
 
-        let code = unsafe {
-
-            PdhOpenQueryW(null(), 0, &mut q)
-        };
+        let code = unsafe { PdhOpenQueryW(null(), 0, &mut q) };
 
         ensure!(code == 0, "打开性能计数器失败 {code:#x}");
 
@@ -130,7 +102,6 @@ impl Counters {
         };
 
         unsafe {
-
             PdhAddEnglishCounterW(
                 q,
                 wide(r"\GPU Engine(*)\Utilization Percentage").as_ptr(),
@@ -154,9 +125,7 @@ impl Counters {
     }
 
     fn values(handle: PDH_HCOUNTER) -> Vec<(String, f64)> {
-
         if handle.is_null() {
-
             return Vec::new();
         }
 
@@ -166,13 +135,9 @@ impl Counters {
 
         let format = PDH_FMT_DOUBLE;
 
-        let code = unsafe {
-
-            PdhGetFormattedCounterArrayW(handle, format, &mut size, &mut count, null_mut())
-        };
+        let code = unsafe { PdhGetFormattedCounterArrayW(handle, format, &mut size, &mut count, null_mut()) };
 
         if code != PDH_MORE_DATA || size == 0 || size > 64 * 1024 * 1024 {
-
             return Vec::new();
         }
 
@@ -180,13 +145,9 @@ impl Counters {
 
         let mut buffer = vec![PDH_FMT_COUNTERVALUE_ITEM_W::default(); words];
 
-        let code = unsafe {
-
-            PdhGetFormattedCounterArrayW(handle, format, &mut size, &mut count, buffer.as_mut_ptr())
-        };
+        let code = unsafe { PdhGetFormattedCounterArrayW(handle, format, &mut size, &mut count, buffer.as_mut_ptr()) };
 
         if code != 0 || count as usize > words {
-
             return Vec::new();
         }
 
@@ -195,29 +156,20 @@ impl Counters {
         let mut out = Vec::new();
 
         for item in &buffer[..count as usize] {
-
             let ptr = item.szName as usize;
 
             if item.FmtValue.CStatus > 1 || ptr < buffer.as_ptr() as usize || ptr >= end || !ptr.is_multiple_of(2) {
-
                 continue;
             }
 
             // PDH 将实例名写在同一块缓冲区内，读取范围不超过调用者分配的容量。
-            let raw = unsafe {
-
-                std::slice::from_raw_parts(item.szName, (end - ptr) / 2)
-            };
+            let raw = unsafe { std::slice::from_raw_parts(item.szName, (end - ptr) / 2) };
 
             let name = String::from_utf16_lossy(&raw[..raw.iter().position(|v| *v == 0).unwrap_or(raw.len())]);
 
-            let value = unsafe {
-
-                item.FmtValue.Anonymous.doubleValue
-            };
+            let value = unsafe { item.FmtValue.Anonymous.doubleValue };
 
             if value.is_finite() && value >= 0.0 {
-
                 out.push((name.to_ascii_lowercase(), value));
             }
         }
@@ -227,7 +179,6 @@ impl Counters {
 }
 
 fn pci_slot(luid: windows::Win32::Foundation::LUID) -> Option<String> {
-
     use windows::Wdk::Graphics::Direct3D::*;
 
     let mut handle = D3DKMT_OPENADAPTERFROMLUID {
@@ -235,12 +186,7 @@ fn pci_slot(luid: windows::Win32::Foundation::LUID) -> Option<String> {
         hAdapter:    0,
     };
 
-    unsafe {
-
-        D3DKMTOpenAdapterFromLuid(&mut handle)
-    }
-    .ok()
-    .ok()?;
+    unsafe { D3DKMTOpenAdapterFromLuid(&mut handle) }.ok().ok()?;
 
     let mut address = D3DKMT_ADAPTERADDRESS::default();
 
@@ -251,13 +197,9 @@ fn pci_slot(luid: windows::Win32::Foundation::LUID) -> Option<String> {
         PrivateDriverDataSize: size_of::<D3DKMT_ADAPTERADDRESS>() as u32,
     };
 
-    let status = unsafe {
-
-        D3DKMTQueryAdapterInfo(&mut request)
-    };
+    let status = unsafe { D3DKMTQueryAdapterInfo(&mut request) };
 
     let _ = unsafe {
-
         D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
             hAdapter: handle.hAdapter,
         })
@@ -266,7 +208,6 @@ fn pci_slot(luid: windows::Win32::Foundation::LUID) -> Option<String> {
     status.ok().ok()?;
 
     if address.BusNumber == u32::MAX || address.DeviceNumber > 31 || address.FunctionNumber > 7 {
-
         return None;
     }
 
@@ -277,7 +218,6 @@ fn pci_slot(luid: windows::Win32::Foundation::LUID) -> Option<String> {
 }
 
 fn adapters(counters: Result<Counters>) -> Result<Value> {
-
     let mut engine = vec![];
 
     let mut memory = vec![];
@@ -285,13 +225,7 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
     let mut reason = None;
 
     match counters {
-        Ok(c)
-            if unsafe {
-
-                PdhCollectQueryData(c.query)
-            } == 0 =>
-        {
-
+        Ok(c) if unsafe { PdhCollectQueryData(c.query) } == 0 => {
             engine = Counters::values(c.engine);
 
             memory = Counters::values(c.memory);
@@ -300,30 +234,18 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
         _ => reason = Some("GPU 采样失败".to_owned()),
     }
 
-    let factory: IDXGIFactory1 = unsafe {
-
-        CreateDXGIFactory1()?
-    };
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1()? };
 
     let mut devices = BTreeMap::new();
 
     for index in 0..64 {
-
-        let Ok(adapter) = (unsafe {
-
-            factory.EnumAdapters1(index)
-        }) else {
-
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
             break;
         };
 
-        let desc = unsafe {
-
-            adapter.GetDesc1()?
-        };
+        let desc = unsafe { adapter.GetDesc1()? };
 
         if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
-
             continue;
         }
 
@@ -339,9 +261,7 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
         let mut utilization = BTreeMap::new();
 
         for (instance, usage) in &engine {
-
             if let Some((_, id)) = instance.split_once(&luid) {
-
                 *utilization.entry(id).or_insert(0.0) += usage;
             }
         }
@@ -355,14 +275,12 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
             .reduce(|l, r| l + r);
 
         let missing = if percent.is_none() || bytes.is_none() {
-
             Some(
                 reason
                     .as_deref()
                     .unwrap_or("当前驱动或登录会话没有返回相应 GPU 引擎或显存计数器"),
             )
         } else {
-
             None
         };
 
@@ -380,7 +298,6 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
         let score = u8::from(percent.is_some()) + u8::from(bytes.is_some());
 
         if devices.get(&id).is_none_or(|(old, _)| score > *old) {
-
             devices.insert(id, (score, device));
         }
     }
@@ -395,9 +312,7 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
     let gpus = devices
         .into_iter()
         .filter_map(|((vendor, device, _), (score, gpu))| {
-
             if score == 0 && gpu["pci"].is_null() && physical.contains(&(vendor, device)) {
-
                 return None;
             }
 
@@ -409,7 +324,6 @@ fn adapters(counters: Result<Counters>) -> Result<Value> {
 }
 
 pub fn sample(dir: &Path) -> Value {
-
     let counters = Counters::begin();
 
     let start = cpu();
@@ -417,7 +331,6 @@ pub fn sample(dir: &Path) -> Value {
     std::thread::sleep(Duration::from_millis(250));
 
     let usage = (|| -> Result<Value> {
-
         let (idle, total) = start?;
 
         let (end_idle, end_total) = cpu()?;
@@ -440,11 +353,9 @@ pub fn sample(dir: &Path) -> Value {
         ("power", power()),
         ("gpus", adapters(counters)),
     ] {
-
         match value {
             Ok(value) => result[name] = value,
             Err(e) => {
-
                 result[name] = Value::Null;
 
                 result["unavailable"][name] = json!(e.to_string());

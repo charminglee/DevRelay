@@ -23,13 +23,11 @@ pub struct Controller {
 }
 
 fn local_device_name() -> String {
-
     std::env::var("COMPUTERNAME").unwrap_or_default()
 }
 
 impl Controller {
     pub fn new(home: PathBuf) -> Result<Self> {
-
         let devices = storage::read_or_default(&home.join("devices.json"))?;
 
         Ok(Self {
@@ -42,27 +40,21 @@ impl Controller {
     }
 
     pub fn device(&self, name: &str) -> Result<(String, Device)> {
-
         let fallback = if name.is_empty() {
-
             config::default_device(&self.home)?
         } else {
-
             name.to_owned()
         };
 
         let devices = self.devices.lock().unwrap();
 
         let key = if fallback.is_empty() && devices.len() == 1 {
-
             devices.keys().next().unwrap()
         } else {
-
             &fallback
         };
 
         let value = devices.get(key).ok_or_else(|| {
-
             Fault::new(
                 "UNAVAILABLE",
                 "devices",
@@ -74,13 +66,11 @@ impl Controller {
     }
 
     fn save(&self, name: &str, device: Option<Device>) -> Result<()> {
-
         let mut guard = self.devices.lock().unwrap();
 
         let mut next = guard.clone();
 
         if let Some(d) = device {
-
             ensure!(
                 next.get(name).is_none_or(|old| old.fingerprint == d.fingerprint),
                 "该别名已配对其他设备"
@@ -88,7 +78,6 @@ impl Controller {
 
             next.insert(name.to_owned(), d);
         } else {
-
             next.remove(name);
         }
 
@@ -100,7 +89,6 @@ impl Controller {
     }
 
     async fn pair(&self, r: &Request) -> Result<Value> {
-
         let name = r.arg("name")?;
 
         ensure!(!name.trim().is_empty() && name.len() <= 80, "请提供有效设备别名");
@@ -148,7 +136,6 @@ impl Controller {
     }
 
     async fn hello(&self, channel: Channel, device: &Device) -> Result<()> {
-
         let hello = Request::new("hello", json!({"major":PROTOCOL_MAJOR,"device":local_device_name()}));
 
         let info = timeout(Duration::from_secs(7), call(channel, &hello))
@@ -164,13 +151,10 @@ impl Controller {
     }
 
     pub async fn channel(&self, name: &str, device: &Device) -> Result<Channel> {
-
         let known = self.channels.lock().unwrap().get(&device.fingerprint).cloned();
 
         if let Some(c) = known {
-
             if self.hello(c.clone(), device).await.is_ok() {
-
                 return Ok(c);
             }
 
@@ -178,7 +162,6 @@ impl Controller {
         }
 
         let connect = |d: Device| async move {
-
             let channel = transport::connect(self.local.clone(), d.clone()).await?;
 
             self.hello(channel.clone(), &d).await?;
@@ -189,17 +172,13 @@ impl Controller {
         let channel = match connect(device.clone()).await {
             Ok(c) => c,
             Err(initial) => {
-
                 let found = discovery::browse(Duration::from_secs(2)).await.unwrap_or_default();
 
                 let mut new_channel = None;
 
                 for candidate in found.into_iter().filter(|d| d.fingerprint == device.fingerprint) {
-
                     for address in candidate.addresses {
-
                         if address == device.address {
-
                             continue;
                         }
 
@@ -209,7 +188,6 @@ impl Controller {
                         };
 
                         if let Ok(c) = connect(updated.clone()).await {
-
                             self.save(name, Some(updated))?;
 
                             new_channel = Some(c);
@@ -240,14 +218,12 @@ impl Controller {
         _output: mpsc::Sender<Frame>,
         _cancel: CancellationToken,
     ) -> Result<Value> {
-
         match req.op.as_str() {
             "update" => self.update(req, _cancel).await,
             "pair" => self.pair(req).await,
             "devices" => Ok(serde_json::to_value(&*self.devices.lock().unwrap())?),
             "discover" => Ok(serde_json::to_value(discovery::browse(Duration::from_secs(3)).await?)?),
             "unpair" => {
-
                 let (name, d) = self.device(req.arg("name")?)?;
 
                 let revoked = match self.channel(&name, &d).await {
@@ -264,7 +240,6 @@ impl Controller {
                 Ok(json!({"local_removed":true,"remote_revoked":revoked}))
             },
             "status" | "list_servers" => {
-
                 let root = config::key(std::path::Path::new(&req.root));
 
                 let active = self.projects.session(&root);
@@ -272,10 +247,8 @@ impl Controller {
                 let path = std::path::Path::new(&req.root);
 
                 let config = if active.is_none() && path.is_absolute() && path.join("devrelay.toml").is_file() {
-
                     Some(config::Project::load(&self.home, path, &req.device)?)
                 } else {
-
                     None
                 };
 
@@ -296,12 +269,10 @@ impl Controller {
                 let mut request = req.clone();
 
                 if let Some(p) = config {
-
                     request.args["workdir"] = json!(p.test.remote_workdir);
                 }
 
                 if req.op == "status" {
-
                     self.hello(channel.clone(), &d).await.stage("UNAVAILABLE", "ping")?;
                 }
 
@@ -312,7 +283,6 @@ impl Controller {
                     .stage("UNAVAILABLE", "status")??;
 
                 if req.op == "list_servers" {
-
                     return Ok(value);
                 }
 
@@ -327,18 +297,14 @@ impl Controller {
                 value["sync_error"] = json!(self.projects.last_error(&root));
 
                 if !value["sync_error"].is_null() && value["project"]["state"] == "ready" {
-
                     value["project"]["state"] = json!("blocked");
 
                     if let Some(projects) = value["projects"].as_array_mut() {
-
                         for project in projects {
-
                             if project["root"]
                                 .as_str()
                                 .is_some_and(|path| config::key(std::path::Path::new(path)) == root)
                             {
-
                                 project["state"] = json!("blocked");
                             }
                         }
@@ -352,7 +318,6 @@ impl Controller {
                 .stats
                 .report(&config::key(std::path::Path::new(&req.root))),
             "start" => {
-
                 let value = self.project_op(req, _output, _cancel).await?;
 
                 self.watch_sessions();
@@ -360,7 +325,6 @@ impl Controller {
                 Ok(value)
             },
             "call_tool_wait" => {
-
                 let request = Request {
                     op: "call_tool".into(),
                     ..req.clone()

@@ -1,7 +1,6 @@
 use super::*;
 
 fn pending() -> Value {
-
     json!({"structuredContent":{
         "status":"pending",
         "alert":{"system":"available","blocking":false,"guidance":"continue"},
@@ -12,7 +11,6 @@ fn pending() -> Value {
 #[test]
 
 fn follow_only_same_tool_wait_and_keep_routing() {
-
     let mut request = Request::new(
         "call_tool",
         json!({
@@ -55,7 +53,6 @@ fn follow_only_same_tool_wait_and_keep_routing() {
 #[test]
 
 fn alerts_errors_and_cross_tool_requests_are_not_executed() {
-
     let mut request = Request::new(
         "call_tool",
         json!({"server":"editor","tool":"pie","arguments":{"action":"start"}}),
@@ -74,7 +71,6 @@ fn alerts_errors_and_cross_tool_requests_are_not_executed() {
         ("/next/tool", json!("other")),
         ("/next/arguments/action", json!("start")),
     ] {
-
         let mut result = pending();
 
         *result["structuredContent"].pointer_mut(field).unwrap() = value;

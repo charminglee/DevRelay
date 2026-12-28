@@ -4,13 +4,11 @@ struct Sample(PathBuf);
 
 impl Drop for Sample {
     fn drop(&mut self) {
-
         fs::remove_dir_all(&self.0).unwrap();
     }
 }
 
 fn sample() -> Sample {
-
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.tmp")
         .join(relay_core::new_id());
@@ -23,7 +21,6 @@ fn sample() -> Sample {
 #[test]
 
 fn paging_and_unicode() {
-
     let dir = sample();
 
     let file = dir.0.join("u.log");
@@ -57,7 +54,6 @@ fn paging_and_unicode() {
 #[test]
 
 fn search_tracks_bad_encoding_and_paginates() {
-
     let dir = sample();
 
     fs::write(dir.0.join("a.log"), [0x81]).unwrap();
@@ -89,7 +85,6 @@ fn search_tracks_bad_encoding_and_paginates() {
 #[test]
 
 fn byte_limit_never_claims_eof() {
-
     let dir = sample();
 
     let file = dir.0.join("u.log");
@@ -107,7 +102,6 @@ fn byte_limit_never_claims_eof() {
 
 impl Sample {
     fn project(&self) -> Project {
-
         serde_json::from_value(json!({
             "root": self.0, "device":"local", "test":{"remote_workdir":self.0}, "hooks":{},
             "mapping":[], "excludes":[], "use_gitignore":false
@@ -116,12 +110,10 @@ impl Sample {
     }
 
     fn query(&self, op: &str, args: Value) -> Result<Value> {
-
         inspect(&self.project(), &Request::new(op, args), &CancellationToken::new())
     }
 
     fn append(&self, path: &str, data: impl AsRef<[u8]>) {
-
         use std::io::Write;
 
         File::options()
@@ -136,7 +128,6 @@ impl Sample {
 #[test]
 
 fn tail_reads_bounded_suffix_and_resumes_unfinished_line() {
-
     let dir = sample();
 
     let file = dir.0.join("a.log");
@@ -177,7 +168,6 @@ fn tail_reads_bounded_suffix_and_resumes_unfinished_line() {
 #[test]
 
 fn changes_follow_files_independently_with_filter_paging_and_rotation() {
-
     let dir = sample();
 
     let client = dir.0.join("client.log");
@@ -191,7 +181,6 @@ fn changes_follow_files_independently_with_filter_paging_and_rotation() {
     let mut args = json!({"paths":["client.log","ds.log"],"patterns":["hit","成功"],"limit":1});
 
     for (text, more) in [("hit1", true), ("DS 成功", true), ("hit2", false)] {
-
         let page = dir.query("read_changes", args.clone()).unwrap();
 
         assert_eq!(page["items"][0]["text"], text);
@@ -233,7 +222,6 @@ fn changes_follow_files_independently_with_filter_paging_and_rotation() {
 #[test]
 
 fn changes_preserve_partial_utf8_utf16_and_handle_truncation() {
-
     let dir = sample();
 
     let path = dir.0.join("log.txt");
@@ -242,7 +230,6 @@ fn changes_preserve_partial_utf8_utf16_and_handle_truncation() {
         "\u{feff}新行\r\n".as_bytes().to_vec(),
         "\u{feff}新行\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect(),
     ] {
-
         fs::write(&path, &encoded[..5]).unwrap();
 
         let partial = dir.query("tail_file", json!({"path":"log.txt"})).unwrap();
@@ -288,7 +275,6 @@ fn changes_preserve_partial_utf8_utf16_and_handle_truncation() {
 #[test]
 
 fn wait_skips_history_matches_later_creation_and_reports_timeout() {
-
     use std::time::Duration;
 
     let dir = sample();
@@ -312,7 +298,6 @@ fn wait_skips_history_matches_later_creation_and_reports_timeout() {
     let ds = dir.0.join("ds.log");
 
     let writer = std::thread::spawn(move || {
-
         std::thread::sleep(Duration::from_millis(25));
 
         fs::write(ds, "server ready\n").unwrap();
@@ -332,7 +317,6 @@ fn wait_skips_history_matches_later_creation_and_reports_timeout() {
 #[test]
 
 fn filtered_changes_resume_across_byte_budget_without_skipping_a_row() {
-
     let dir = sample();
 
     let file = dir.0.join("large.log");
@@ -380,7 +364,6 @@ fn filtered_changes_resume_across_byte_budget_without_skipping_a_row() {
 #[test]
 
 fn wait_cancels_and_rejects_unsafe_inputs() {
-
     let dir = sample();
 
     let request = Request::new(
@@ -393,7 +376,6 @@ fn wait_cancels_and_rejects_unsafe_inputs() {
     let signal = cancel.clone();
 
     let task = std::thread::spawn(move || {
-
         std::thread::sleep(std::time::Duration::from_millis(20));
 
         signal.cancel();
@@ -421,7 +403,6 @@ fn wait_cancels_and_rejects_unsafe_inputs() {
 #[test]
 
 fn batch_returns_independent_results_and_denies_nested_or_mutating_calls() {
-
     let dir = sample();
 
     fs::write(dir.0.join("a.txt"), "abc\nnext\n").unwrap();
@@ -451,7 +432,6 @@ fn batch_returns_independent_results_and_denies_nested_or_mutating_calls() {
     assert_eq!(items[3]["result"]["text"], "next\n");
 
     for tool in ["run", "call_tool", "batch_read", "read_image", "wait_for_content"] {
-
         assert!(
             dir.query(
                 "batch_read",

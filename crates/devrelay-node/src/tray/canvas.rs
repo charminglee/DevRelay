@@ -19,7 +19,6 @@ pub struct Rgba {
 
 impl Rgba {
     pub const fn rgb(hex: u32) -> Self {
-
         Self {
             r: ((hex >> 16) & 0xFF) as u8,
             g: ((hex >> 8) & 0xFF) as u8,
@@ -29,7 +28,6 @@ impl Rgba {
     }
 
     pub const fn alpha(hex: u32, a: u8) -> Self {
-
         Self {
             r: ((hex >> 16) & 0xFF) as u8,
             g: ((hex >> 8) & 0xFF) as u8,
@@ -39,12 +37,10 @@ impl Rgba {
     }
 
     pub const fn colorref(self) -> u32 {
-
         (self.r as u32) | ((self.g as u32) << 8) | ((self.b as u32) << 16)
     }
 
     const fn with_alpha(self, cov: f32) -> Self {
-
         let alpha = ((self.a as f32) * cov).clamp(0.0, 255.0) as u8;
 
         Self { a: alpha, ..self }
@@ -159,27 +155,22 @@ pub struct Rect {
 
 impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-
         Self { x, y, w, h }
     }
 
     pub const fn right(self) -> i32 {
-
         self.x + self.w
     }
 
     pub const fn bottom(self) -> i32 {
-
         self.y + self.h
     }
 
     pub const fn contains(self, px: i32, py: i32) -> bool {
-
         px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h
     }
 
     pub const fn inset(self, dx: i32, dy: i32) -> Self {
-
         let w = self.w - dx * 2;
 
         let h = self.h - dy * 2;
@@ -193,7 +184,6 @@ impl Rect {
     }
 
     pub const fn to_win(self) -> RECT {
-
         RECT {
             left:   self.x,
             top:    self.y,
@@ -260,9 +250,7 @@ pub struct Fonts {
 
 impl Drop for Fonts {
     fn drop(&mut self) {
-
         unsafe {
-
             for f in [
                 self.sans,
                 self.sans_medium,
@@ -271,9 +259,7 @@ impl Drop for Fonts {
                 self.mono_medium,
                 self.mono_code,
             ] {
-
                 if !f.is_null() {
-
                     DeleteObject(f);
                 }
             }
@@ -283,9 +269,7 @@ impl Drop for Fonts {
 
 impl Fonts {
     pub fn new(scale: f64) -> Self {
-
         let make = |px: f64, weight: u32, face: &str| unsafe {
-
             CreateFontW(
                 (-px * scale).round() as i32,
                 0,
@@ -315,7 +299,6 @@ impl Fonts {
     }
 
     pub fn get(&self, role: FontRole) -> HFONT {
-
         match role {
             FontRole::Sans => self.sans,
             FontRole::SansMedium => self.sans_medium,
@@ -341,18 +324,14 @@ pub struct Canvas {
 
 impl Drop for Canvas {
     fn drop(&mut self) {
-
         unsafe {
-
             if !self.hdc.is_null() {
-
                 SelectObject(self.hdc, self.old_bitmap);
 
                 DeleteDC(self.hdc);
             }
 
             if !self.bitmap.is_null() {
-
                 DeleteObject(self.bitmap);
             }
         }
@@ -361,9 +340,7 @@ impl Drop for Canvas {
 
 impl Canvas {
     pub fn new(width: i32, height: i32, scale: f64) -> Result<Self> {
-
         unsafe {
-
             let screen = GetDC(null_mut());
 
             let hdc = CreateCompatibleDC(screen);
@@ -390,7 +367,6 @@ impl Canvas {
             let bitmap = CreateDIBSection(hdc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
 
             if bitmap.is_null() || bits.is_null() {
-
                 DeleteDC(hdc);
 
                 anyhow::bail!("无法分配双缓冲位图");
@@ -415,12 +391,10 @@ impl Canvas {
     }
 
     pub fn px(&self, logical: f64) -> i32 {
-
         (logical * self.scale).round() as i32
     }
 
     pub fn set_clip(&mut self, rect: Rect) {
-
         let x0 = rect.x.clamp(0, self.width);
 
         let y0 = rect.y.clamp(0, self.height);
@@ -432,7 +406,6 @@ impl Canvas {
         self.clip = Rect::new(x0, y0, x1 - x0, y1 - y0);
 
         unsafe {
-
             SelectClipRgn(self.hdc, null_mut());
 
             IntersectClipRect(self.hdc, x0, y0, x1, y1);
@@ -440,29 +413,21 @@ impl Canvas {
     }
 
     pub fn reset_clip(&mut self) {
-
         self.clip = Rect::new(0, 0, self.width, self.height);
 
         unsafe {
-
             SelectClipRgn(self.hdc, null_mut());
         }
     }
 
     fn pixels_mut(&mut self) -> &mut [u8] {
-
-        unsafe {
-
-            std::slice::from_raw_parts_mut(self.bits, (self.width * self.height * 4) as usize)
-        }
+        unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height * 4) as usize) }
     }
 
     #[inline]
 
     fn blend_pixel(&mut self, x: i32, y: i32, color: Rgba) {
-
         if color.a == 0 || !self.clip.contains(x, y) {
-
             return;
         }
 
@@ -471,7 +436,6 @@ impl Canvas {
         let buf = self.pixels_mut();
 
         if color.a == 255 {
-
             buf[idx] = color.b;
 
             buf[idx + 1] = color.g;
@@ -497,17 +461,14 @@ impl Canvas {
     }
 
     pub fn clear(&mut self, color: Rgba) {
-
         let pixel = [color.b, color.g, color.r, 255];
 
         for chunk in self.pixels_mut().as_chunks_mut::<4>().0 {
-
             chunk.copy_from_slice(&pixel);
         }
     }
 
     pub fn fill_rect(&mut self, rect: Rect, color: Rgba) {
-
         let x0 = rect.x.max(self.clip.x);
 
         let y0 = rect.y.max(self.clip.y);
@@ -517,12 +478,10 @@ impl Canvas {
         let y1 = rect.bottom().min(self.clip.bottom());
 
         if x1 <= x0 || y1 <= y0 {
-
             return;
         }
 
         if color.a == 255 {
-
             let stride = (self.width * 4) as usize;
 
             let pixel = [color.b, color.g, color.r, 255];
@@ -530,22 +489,17 @@ impl Canvas {
             let buf = self.pixels_mut();
 
             for y in y0..y1 {
-
                 let row_start = y as usize * stride + (x0 as usize * 4);
 
                 let row_end = y as usize * stride + (x1 as usize * 4);
 
                 for chunk in buf[row_start..row_end].as_chunks_mut::<4>().0 {
-
                     chunk.copy_from_slice(&pixel);
                 }
             }
         } else {
-
             for y in y0..y1 {
-
                 for x in x0..x1 {
-
                     self.blend_pixel(x, y, color);
                 }
             }
@@ -553,14 +507,11 @@ impl Canvas {
     }
 
     pub fn hline(&mut self, x0: i32, x1: i32, y: i32, color: Rgba) {
-
         self.fill_rect(Rect::new(x0, y, x1 - x0, 1), color);
     }
 
     pub fn rrect(&mut self, rect: Rect, radius: f32, fill: Option<Rgba>, border: Option<(f32, Rgba)>) {
-
         if rect.w <= 0 || rect.h <= 0 {
-
             return;
         }
 
@@ -583,13 +534,11 @@ impl Canvas {
         let hy = rect.h as f32 * 0.5 - r;
 
         for y in y0..y1 {
-
             let py = y as f32 + 0.5;
 
             let dy = (py - cy).abs() - hy;
 
             for x in x0..x1 {
-
                 let px = x as f32 + 0.5;
 
                 let dx = (px - cx).abs() - hx;
@@ -601,23 +550,19 @@ impl Canvas {
                 let sdf = out_d + in_d - r;
 
                 if let Some(bg) = fill {
-
                     let cov = (0.5 - sdf).clamp(0.0, 1.0);
 
                     if cov > 0.0 {
-
                         self.blend_pixel(x, y, bg.with_alpha(cov));
                     }
                 }
 
                 if let Some((bw, bc)) = border {
-
                     let ring_d = (sdf + bw * 0.5).abs() - bw * 0.5;
 
                     let cov = (0.5 - ring_d).clamp(0.0, 1.0);
 
                     if cov > 0.0 {
-
                         self.blend_pixel(x, y, bc.with_alpha(cov));
                     }
                 }
@@ -626,11 +571,9 @@ impl Canvas {
     }
 
     pub fn dashed_rrect(&mut self, rect: Rect, radius: f32, fill: Rgba, border: Rgba, dash: f32, gap: f32) {
-
         self.rrect(rect, radius, Some(fill), None);
 
         if rect.w <= 0 || rect.h <= 0 {
-
             return;
         }
 
@@ -671,7 +614,6 @@ impl Canvas {
         let dash_len = period * (dash / raw_period);
 
         for y in y0..y1 {
-
             let py = y as f32 + 0.5;
 
             let rel_y = py - cy;
@@ -679,7 +621,6 @@ impl Canvas {
             let dy = rel_y.abs() - hy;
 
             for x in x0..x1 {
-
                 let px = x as f32 + 0.5;
 
                 let rel_x = px - cx;
@@ -695,51 +636,40 @@ impl Canvas {
                 let radial_d = (sdf + 0.55).abs() - 0.55;
 
                 if radial_d >= 0.5 {
-
                     continue;
                 }
 
                 let along = if rel_x >= -hx && rel_x <= hx {
-
                     if rel_y <= 0.0 {
-
                         rel_x + hx
                     } else {
-
                         top_w + 2.0 * corner_arc + side_h + (hx - rel_x)
                     }
                 } else if rel_y >= -hy && rel_y <= hy {
-
                     if rel_x >= 0.0 {
-
                         top_w + corner_arc + (rel_y + hy)
                     } else {
-
                         2.0 * top_w + 3.0 * corner_arc + side_h + (hy - rel_y)
                     }
                 } else if rel_x > hx && rel_y < -hy {
-
                     let ux = rel_x - hx;
 
                     let uy = rel_y + hy;
 
                     top_w + r_mid * ux.atan2(-uy)
                 } else if rel_x > hx {
-
                     let ux = rel_x - hx;
 
                     let uy = rel_y - hy;
 
                     top_w + corner_arc + side_h + r_mid * uy.atan2(ux)
                 } else if rel_y > hy {
-
                     let ux = rel_x + hx;
 
                     let uy = rel_y - hy;
 
                     2.0 * top_w + 2.0 * corner_arc + side_h + r_mid * (-ux).atan2(uy)
                 } else {
-
                     let ux = rel_x + hx;
 
                     let uy = rel_y + hy;
@@ -754,7 +684,6 @@ impl Canvas {
                 let cov = (0.5 - radial_d.max(tang_d)).clamp(0.0, 1.0);
 
                 if cov > 0.0 {
-
                     self.blend_pixel(x, y, border.with_alpha(cov));
                 }
             }
@@ -762,7 +691,6 @@ impl Canvas {
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, color: Rgba) {
-
         let x0 = ((cx - r - 1.5).floor() as i32).max(self.clip.x);
 
         let y0 = ((cy - r - 1.5).floor() as i32).max(self.clip.y);
@@ -772,11 +700,9 @@ impl Canvas {
         let y1 = ((cy + r + 1.5).ceil() as i32).min(self.clip.bottom());
 
         for y in y0..y1 {
-
             let py = y as f32 + 0.5;
 
             for x in x0..x1 {
-
                 let px = x as f32 + 0.5;
 
                 let sdf = (px - cx).hypot(py - cy) - r;
@@ -784,7 +710,6 @@ impl Canvas {
                 let cov = (0.5 - sdf).clamp(0.0, 1.0);
 
                 if cov > 0.0 {
-
                     self.blend_pixel(x, y, color.with_alpha(cov));
                 }
             }
@@ -792,7 +717,6 @@ impl Canvas {
     }
 
     pub fn line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: Rgba) {
-
         let half = width * 0.5;
 
         let pad = half + 1.5;
@@ -812,11 +736,9 @@ impl Canvas {
         let len_sq = (vx * vx + vy * vy).max(1e-5);
 
         for y in min_y..max_y {
-
             let py = y as f32 + 0.5 - y1;
 
             for x in min_x..max_x {
-
                 let px = x as f32 + 0.5 - x1;
 
                 let t = ((px * vx + py * vy) / len_sq).clamp(0.0, 1.0);
@@ -826,7 +748,6 @@ impl Canvas {
                 let cov = (0.5 - dist).clamp(0.0, 1.0);
 
                 if cov > 0.0 {
-
                     self.blend_pixel(x, y, color.with_alpha(cov));
                 }
             }
@@ -834,7 +755,6 @@ impl Canvas {
     }
 
     pub fn arc(&mut self, center: (f32, f32), r: f32, angles: (f32, f32), width: f32, color: Rgba) {
-
         let (cx, cy) = center;
 
         let (start_rad, end_rad) = angles;
@@ -846,7 +766,6 @@ impl Canvas {
         let mut prev_y = cy + r * start_rad.sin();
 
         for i in 1..=steps {
-
             let t = i as f32 / steps as f32;
 
             let ang = start_rad + (end_rad - start_rad) * t;
@@ -864,11 +783,9 @@ impl Canvas {
     }
 
     pub fn draw_brand_icon(&mut self, x: i32, y: i32, size: i32) {
-
         let s = size as f32 / 256.0;
 
         let map_rect = |lx: f32, ly: f32, lw: f32, lh: f32| {
-
             Rect::new(
                 x + (lx * s).round() as i32,
                 y + (ly * s).round() as i32,
@@ -940,14 +857,11 @@ impl Canvas {
     }
 
     pub fn draw_toggle(&mut self, rect: Rect, on: bool) {
-
         let r = rect.h as f32 * 0.5;
 
         let (bg, border) = if on {
-
             (theme::PRIMARY_BG, theme::PRIMARY_BORDER)
         } else {
-
             (theme::INPUT_BG, theme::SECONDARY_BORDER)
         };
 
@@ -960,10 +874,8 @@ impl Canvas {
         let cy = rect.y as f32 + rect.h as f32 * 0.5;
 
         let cx = if on {
-
             rect.right() as f32 - pad - knob_r
         } else {
-
             rect.x as f32 + pad + knob_r
         };
 
@@ -971,7 +883,6 @@ impl Canvas {
     }
 
     pub fn draw_icon(&mut self, icon: Icon, cx: f32, cy: f32, size: f32, color: Rgba) {
-
         let u = size / 24.0;
 
         let sw = (1.9 * u).max(1.25);
@@ -982,31 +893,26 @@ impl Canvas {
 
         match icon {
             Icon::Plus => {
-
                 self.line(mx(12.0), my(5.0), mx(12.0), my(19.0), sw, color);
 
                 self.line(mx(5.0), my(12.0), mx(19.0), my(12.0), sw, color);
             },
             Icon::ChevronDown => {
-
                 self.line(mx(6.0), my(9.0), mx(12.0), my(15.0), sw, color);
 
                 self.line(mx(12.0), my(15.0), mx(18.0), my(9.0), sw, color);
             },
             Icon::ChevronUp => {
-
                 self.line(mx(6.0), my(15.0), mx(12.0), my(9.0), sw, color);
 
                 self.line(mx(12.0), my(9.0), mx(18.0), my(15.0), sw, color);
             },
             Icon::Check => {
-
                 self.line(mx(4.5), my(12.5), mx(9.5), my(17.5), sw * 1.1, color);
 
                 self.line(mx(9.5), my(17.5), mx(19.5), my(6.5), sw * 1.1, color);
             },
             Icon::Copy => {
-
                 let r1 = Rect::new(
                     mx(9.0).round() as i32,
                     my(9.0).round() as i32,
@@ -1025,7 +931,6 @@ impl Canvas {
                 self.line(mx(15.0), my(4.5), mx(15.0), my(5.5), sw, color);
             },
             Icon::Stop => {
-
                 let r = Rect::new(
                     mx(6.0).round() as i32,
                     my(6.0).round() as i32,
@@ -1036,7 +941,6 @@ impl Canvas {
                 self.rrect(r, 2.2 * u, None, Some((sw, color)));
             },
             Icon::FileText => {
-
                 let r = Rect::new(
                     mx(5.0).round() as i32,
                     my(3.0).round() as i32,
@@ -1053,7 +957,6 @@ impl Canvas {
                 self.line(mx(8.5), my(17.0), mx(13.0), my(17.0), sw, color);
             },
             Icon::Edit => {
-
                 self.line(mx(11.0), my(4.0), mx(5.0), my(4.0), sw, color);
 
                 self.line(mx(4.0), my(5.0), mx(4.0), my(19.0), sw, color);
@@ -1073,7 +976,6 @@ impl Canvas {
                 self.line(mx(12.0), my(14.0), mx(9.0), my(15.0), sw, color);
             },
             Icon::Trash => {
-
                 self.line(mx(4.0), my(6.5), mx(20.0), my(6.5), sw, color);
 
                 self.line(mx(9.0), my(4.0), mx(15.0), my(4.0), sw, color);
@@ -1092,7 +994,6 @@ impl Canvas {
                 self.line(mx(14.0), my(10.5), mx(14.0), my(16.0), sw * 0.9, color);
             },
             Icon::Link => {
-
                 self.arc((mx(8.0), my(12.0)), 4.2 * u, (PI * 0.5, PI * 1.5), sw, color);
 
                 self.line(mx(8.0), my(7.8), mx(10.5), my(7.8), sw, color);
@@ -1108,7 +1009,6 @@ impl Canvas {
                 self.line(mx(9.0), my(12.0), mx(15.0), my(12.0), sw, color);
             },
             Icon::Unlink => {
-
                 self.arc((mx(7.8), my(12.0)), 4.2 * u, (PI * 0.5, PI * 1.5), sw, color);
 
                 self.line(mx(7.8), my(7.8), mx(10.0), my(7.8), sw, color);
@@ -1124,7 +1024,6 @@ impl Canvas {
                 self.line(mx(4.0), my(4.0), mx(20.0), my(20.0), sw, color);
             },
             Icon::Activity => {
-
                 let pts = [
                     (2.5, 12.0),
                     (6.5, 12.0),
@@ -1135,12 +1034,10 @@ impl Canvas {
                 ];
 
                 for pair in pts.windows(2) {
-
                     self.line(mx(pair[0].0), my(pair[0].1), mx(pair[1].0), my(pair[1].1), sw, color);
                 }
             },
             Icon::Server => {
-
                 let top = Rect::new(
                     mx(3.0).round() as i32,
                     my(3.5).round() as i32,
@@ -1164,7 +1061,6 @@ impl Canvas {
                 self.circle(mx(7.0), my(17.0), 1.2 * u, color);
             },
             Icon::Shield => {
-
                 let pts = [
                     (12.0, 3.0),
                     (19.0, 6.0),
@@ -1178,7 +1074,6 @@ impl Canvas {
                 ];
 
                 for pair in pts.windows(2) {
-
                     self.line(mx(pair[0].0), my(pair[0].1), mx(pair[1].0), my(pair[1].1), sw, color);
                 }
             },
@@ -1186,14 +1081,11 @@ impl Canvas {
     }
 
     pub fn measure_text(&self, text: &str, font: FontRole) -> (i32, i32) {
-
         if text.is_empty() {
-
             return (0, 0);
         }
 
         unsafe {
-
             let old = SelectObject(self.hdc, self.fonts.get(font));
 
             let mut w = wide(text);
@@ -1211,14 +1103,11 @@ impl Canvas {
     }
 
     pub fn draw_text(&self, text: &str, rect: Rect, font: FontRole, color: Rgba, flags: u32) {
-
         if text.is_empty() || rect.w <= 0 || rect.h <= 0 {
-
             return;
         }
 
         unsafe {
-
             let old = SelectObject(self.hdc, self.fonts.get(font));
 
             SetTextColor(self.hdc, color.colorref());
@@ -1236,9 +1125,7 @@ impl Canvas {
     }
 
     pub fn button_width(&self, icon: Option<Icon>, label: &str) -> i32 {
-
         if label.is_empty() {
-
             return self.px(28.0);
         }
 
@@ -1250,10 +1137,8 @@ impl Canvas {
     }
 
     pub fn draw_button(&mut self, rect: Rect, role: ButtonRole, state: WidgetState, icon: Option<Icon>, label: &str) {
-
         let (bg, border, fg) = match role {
             ButtonRole::Primary => {
-
                 let b = match state {
                     WidgetState::Normal => theme::PRIMARY_BG,
                     WidgetState::Hover => theme::PRIMARY_HOVER,
@@ -1263,7 +1148,6 @@ impl Canvas {
                 (b, theme::PRIMARY_BORDER, theme::WHITE)
             },
             ButtonRole::Secondary => {
-
                 let b = match state {
                     WidgetState::Normal => theme::SECONDARY_BG,
                     WidgetState::Hover => theme::SECONDARY_HOVER,
@@ -1273,7 +1157,6 @@ impl Canvas {
                 (b, theme::SECONDARY_BORDER, theme::SECONDARY_TEXT)
             },
             ButtonRole::Warning => {
-
                 let b = match state {
                     WidgetState::Normal => theme::WARNING_BG,
                     WidgetState::Hover => theme::WARNING_HOVER,
@@ -1293,9 +1176,7 @@ impl Canvas {
         let cy = rect.y as f32 + rect.h as f32 * 0.5;
 
         if label.is_empty() {
-
             if let Some(ic) = icon {
-
                 self.draw_icon(ic, rect.x as f32 + rect.w as f32 * 0.5, cy, icon_sz, fg);
             }
 
@@ -1303,7 +1184,6 @@ impl Canvas {
         }
 
         if let Some(ic) = icon {
-
             let (tw, _) = self.measure_text(label, FontRole::SansMedium);
 
             let gap = self.px(5.5);
@@ -1324,7 +1204,6 @@ impl Canvas {
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
         } else {
-
             self.draw_text(
                 label,
                 rect,
@@ -1336,9 +1215,7 @@ impl Canvas {
     }
 
     pub fn present(&self, target_hdc: HDC) {
-
         unsafe {
-
             BitBlt(target_hdc, 0, 0, self.width, self.height, self.hdc, 0, 0, SRCCOPY);
         }
     }

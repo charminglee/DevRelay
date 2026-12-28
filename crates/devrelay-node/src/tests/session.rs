@@ -3,7 +3,6 @@ use relay_core::config::{Hooks, Test};
 use super::*;
 
 fn sample(policy: Disconnect) -> Session {
-
     let project = Project {
         root:          "E:/project".into(),
         device:        "legion".into(),
@@ -25,13 +24,11 @@ fn sample(policy: Disconnect) -> Session {
 #[test]
 
 fn loss_is_not_idle() {
-
     for (policy, first, last) in [
         (Disconnect::Immediate, Some("disconnected"), Some("disconnected")),
         (Disconnect::Timeout, None, Some("disconnected")),
         (Disconnect::Keep, None, None),
     ] {
-
         let s = sample(policy);
 
         let time = Instant::now() + Duration::from_secs(16);
@@ -45,7 +42,6 @@ fn loss_is_not_idle() {
 #[test]
 
 fn idle_excludes_running_calls_and_respects_zero() {
-
     let mut session = sample(Disconnect::Timeout);
 
     session.state.lock().unwrap().active = Instant::now() - Duration::from_secs(1900);
@@ -76,7 +72,6 @@ fn idle_excludes_running_calls_and_respects_zero() {
 #[test]
 
 fn execution_requires_committed_batch() {
-
     let session = sample(Disconnect::Timeout);
 
     let mut r = Request::new("run", json!({}));
@@ -97,7 +92,6 @@ fn execution_requires_committed_batch() {
 #[test]
 
 fn idle_stop_checks_and_closes_under_the_entry_lock() {
-
     let session = sample(Disconnect::Timeout);
 
     assert!(session.begin_stop("stop", true).is_err());

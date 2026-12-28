@@ -37,14 +37,11 @@ struct Cursor {
 
 impl Cursor {
     fn encode(&self) -> Result<String> {
-
         Ok(URL_SAFE_NO_PAD.encode(serde_json::to_vec(self)?))
     }
 
     fn open(paths: Vec<PathBuf>, token: Option<&str>) -> Result<Self> {
-
         let Some(token) = token else {
-
             return Ok(Self {
                 positions: (0..paths.len()).map(|_| None).collect(),
                 paths,
@@ -74,7 +71,6 @@ struct Log {
 
 impl Log {
     fn open(path: &Path, req: &Request) -> Result<Self> {
-
         let mut lines = Lines::open(path, req)?;
 
         let start = lines.file.stream_position()?;
@@ -83,12 +79,7 @@ impl Log {
 
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
 
-        if unsafe {
-
-            GetFileInformationByHandle(file.as_raw_handle(), &mut info)
-        } == 0
-        {
-
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
             return Err(Error::last_os_error().into());
         }
 
@@ -100,13 +91,10 @@ impl Log {
         let end = u64::from(info.nFileSizeHigh) << 32 | u64::from(info.nFileSizeLow);
 
         let newline: &[u8] = if lines.encoding == UTF_16LE {
-
             &[10, 0]
         } else if lines.encoding == UTF_16BE {
-
             &[0, 10]
         } else {
-
             &[10]
         };
 
@@ -124,7 +112,6 @@ impl Log {
 
     // 路径可轮换，原文件也可能被清空后迅速写回。记录游标之前少量字节的摘要。
     fn position(&mut self, offset: u64) -> Result<Position> {
-
         let len = offset.min(64) as usize;
 
         let mut buf = [0; 64];
@@ -143,7 +130,6 @@ impl Log {
     }
 
     fn matches(&mut self, pos: &Position) -> Result<bool> {
-
         Ok(pos.id == self.id
             && pos.offset >= self.start
             && pos.offset <= self.end
@@ -151,7 +137,6 @@ impl Log {
     }
 
     fn window(&mut self, start: u64) -> Result<Vec<u8>> {
-
         let len = (self.end - start).min((TEXT_MAX + self.newline.len()) as u64) as usize;
 
         self.file.seek(SeekFrom::Start(start))?;
@@ -164,7 +149,6 @@ impl Log {
     }
 
     fn line_ends<'a>(&'a self, bytes: &'a [u8]) -> impl DoubleEndedIterator<Item=usize>+'a {
-
         let width = self.newline.len();
 
         bytes
@@ -174,7 +158,6 @@ impl Log {
     }
 
     fn suffix(&mut self) -> Result<(u64, Vec<u8>, usize)> {
-
         let width = self.newline.len() as u64;
 
         let start = self
@@ -191,11 +174,9 @@ impl Log {
     }
 
     fn decode<'a>(&self, bytes: &'a [u8], offset: u64) -> Result<std::borrow::Cow<'a, str>> {
-
         self.encoding
             .decode_without_bom_handling_and_without_replacement(bytes)
             .ok_or_else(|| {
-
                 Fault::new(
                     "ENCODING",
                     "file.decode",
@@ -207,7 +188,6 @@ impl Log {
 }
 
 pub(super) fn tail(path: &Path, req: &Request) -> Result<Value> {
-
     let count = req.args["line_count"].as_u64().unwrap_or(50);
 
     ensure!(count > 0, "行数必须大于零");
@@ -236,7 +216,6 @@ pub(super) fn tail(path: &Path, req: &Request) -> Result<Value> {
     let mut text = log.decode(&bytes[first..complete], start + first as u64)?;
 
     if partial {
-
         // 末尾可能刚写入半个字符。只展示完整字符，游标仍留在未完成行的开头。
         let mut decoder = log.encoding.new_decoder_without_bom_handling();
 
@@ -263,7 +242,6 @@ pub(super) fn tail(path: &Path, req: &Request) -> Result<Value> {
     let mut tail = text.as_ref();
 
     while tail.len() > TEXT_MAX {
-
         tail = tail
             .split_once('\n')
             .map(|(_, rest)| rest)
@@ -298,7 +276,6 @@ struct Page<'a> {
 impl Page<'_> {
     // 只消费完整行。行尾跨轮写入或 UTF-8/UTF-16 字符未写完时保持游标。
     fn scan(&mut self, path: &Path, log: &mut Log, offset: &mut u64, cancel: &CancellationToken) -> Result<bool> {
-
         let start = *offset;
 
         let data = log.window(start)?;
@@ -306,11 +283,9 @@ impl Page<'_> {
         let mut previous = 0;
 
         for end in log.line_ends(&data) {
-
             check(cancel)?;
 
             if self.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-
                 return Ok(true);
             }
 
@@ -319,11 +294,9 @@ impl Page<'_> {
             let line = log.decode(&data[previous..end], *offset)?;
 
             if self.patterns.is_empty() || self.patterns.iter().any(|pattern| line.contains(pattern)) {
-
                 ensure!(line.len() <= TEXT_MAX, "日志单行转换为 UTF-8 后超过 256 KiB");
 
                 if self.items.len() == self.limit || self.total + line.len() > TEXT_MAX {
-
                     return Ok(true);
                 }
 
@@ -345,7 +318,6 @@ impl Page<'_> {
 }
 
 pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationToken) -> Result<Value> {
-
     let waiting = req.op == "wait_for_content";
 
     let paths = req.args["paths"].as_array().context("缺少 paths")?;
@@ -397,7 +369,6 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
     let mut reset = Vec::new();
 
     loop {
-
         let mut truncated = false;
 
         let mut missing = Vec::new();
@@ -405,7 +376,6 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
         let start = cursor.next;
 
         for i in 0..cursor.paths.len() {
-
             check(cancel)?;
 
             let idx = (i + start) % cursor.paths.len();
@@ -418,7 +388,6 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
                     if e.downcast_ref::<Error>()
                         .is_some_and(|io| io.kind() == ErrorKind::NotFound) =>
                 {
-
                     missing.push(path);
 
                     continue;
@@ -429,7 +398,6 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
             let pos = &mut cursor.positions[idx];
 
             if skip {
-
                 let (suffix, _, complete) = log.suffix()?;
 
                 *pos = Some(log.position(suffix + complete as u64)?);
@@ -440,20 +408,15 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
             let mut offset = log.start;
 
             if let Some(old) = pos {
-
                 if log.matches(old)? {
-
                     offset = old.offset;
                 } else if !reset.contains(path) {
-
                     reset.push(path.to_owned());
                 }
             }
 
             if offset < log.end && page.scan(path, &mut log, &mut offset, cancel)? {
-
                 if !truncated {
-
                     cursor.next = (start + 1) % cursor.paths.len();
                 }
 
@@ -466,7 +429,6 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
         skip = false;
 
         if !waiting || !page.items.is_empty() || Instant::now() >= deadline {
-
             return Ok(
                 json!({"items":page.items,"cursor":cursor.encode()?,"truncated":truncated,
                 "timed_out":waiting&&page.items.is_empty(),"reset":reset,"missing":missing}),
@@ -474,7 +436,6 @@ pub(super) fn changes(project: &Project, req: &Request, cancel: &CancellationTok
         }
 
         if !truncated {
-
             std::thread::sleep(Duration::from_millis(60).min(deadline.saturating_duration_since(Instant::now())));
         }
     }

@@ -58,12 +58,10 @@ pub struct Test {
 }
 
 fn disconnect_time() -> u64 {
-
     300
 }
 
 fn idle_time() -> u64 {
-
     1800
 }
 
@@ -92,14 +90,12 @@ pub struct Project {
 }
 
 pub fn parse<T: DeserializeOwned>(path: &Path) -> Result<T> {
-
     let s = fs::read_to_string(path).with_context(|| format!("读取 {}", path.display()))?;
 
     toml::from_str(s.trim_start_matches('\u{feff}')).with_context(|| format!("解析 {}", path.display()))
 }
 
 fn load_file(file: &Path) -> Result<FileConfig> {
-
     let mut cfg: FileConfig = parse(file)?;
 
     ensure!(cfg.version == Some(1), "{} 需要 version = 1", file.display());
@@ -107,7 +103,6 @@ fn load_file(file: &Path) -> Result<FileConfig> {
     let mut names = HashSet::new();
 
     for m in &mut cfg.mapping {
-
         ensure!(
             !m.name.trim().is_empty() && names.insert(m.name.to_lowercase()),
             "映射名为空或重复 {}",
@@ -119,11 +114,9 @@ fn load_file(file: &Path) -> Result<FileConfig> {
 }
 
 pub fn default_device(home: &Path) -> Result<String> {
-
     let config = home.join("config.toml");
 
     if !config.try_exists()? {
-
         return Ok(String::new());
     }
 
@@ -131,18 +124,14 @@ pub fn default_device(home: &Path) -> Result<String> {
 }
 
 pub fn project_root(start: &Path, explicit: bool) -> Result<PathBuf> {
-
     let p = std::path::absolute(start)?;
 
     if explicit {
-
         return Ok(p);
     }
 
     for dir in p.ancestors() {
-
         if dir.join("devrelay.toml").try_exists()? {
-
             return Ok(dir.to_path_buf());
         }
     }
@@ -151,7 +140,6 @@ pub fn project_root(start: &Path, explicit: bool) -> Result<PathBuf> {
 }
 
 pub fn key(path: &Path) -> String {
-
     path.components()
         .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
         .collect::<Vec<_>>()
@@ -159,13 +147,10 @@ pub fn key(path: &Path) -> String {
 }
 
 pub fn under(path: &Path, base: &Path) -> Option<PathBuf> {
-
     let mut path = path.components();
 
     for c in base.components() {
-
         if c.as_os_str().to_string_lossy().to_lowercase() != path.next()?.as_os_str().to_string_lossy().to_lowercase() {
-
             return None;
         }
     }
@@ -174,7 +159,6 @@ pub fn under(path: &Path, base: &Path) -> Option<PathBuf> {
 }
 
 pub fn safe_relative(p: &Path) -> bool {
-
     !p.as_os_str().is_empty()
         && p.components().all(|c| match c {
             Component::Normal(s) => s.to_str().is_some_and(|s| !s.contains(':') && !s.ends_with(['.', ' '])),
@@ -184,9 +168,7 @@ pub fn safe_relative(p: &Path) -> bool {
 }
 
 pub fn resolve(p: &Path, base: Option<&Path>) -> Result<PathBuf> {
-
     if p.is_absolute() {
-
         ensure!(
             matches!(p.components().next(),Some(Component::Prefix(pref)) if matches!(pref.kind(),std::path::Prefix::Disk(_))),
             "仅支持本地盘符 {}",
@@ -215,14 +197,11 @@ pub fn resolve(p: &Path, base: Option<&Path>) -> Result<PathBuf> {
 
 impl Project {
     pub fn load(home: &Path, root: &Path, device: &str) -> Result<Self> {
-
         let file = home.join("config.toml");
 
         let global = if file.try_exists()? {
-
             load_file(&file)?
         } else {
-
             FileConfig::default()
         };
 
@@ -242,22 +221,18 @@ impl Project {
         let mut hooks = local.hooks.unwrap_or_default();
 
         for path in [&mut hooks.before_test, &mut hooks.after_test].into_iter().flatten() {
-
             *path = resolve(path, Some(&test.remote_workdir))?;
         }
 
         let mut table = BTreeMap::new();
 
         for (list, is_project) in [(global.mapping, false), (local.mapping, true)] {
-
             for mut m in list {
-
                 m.local = resolve(&m.local, is_project.then_some(root))?;
 
                 m.remote = resolve(&m.remote, is_project.then_some(&test.remote_workdir))?;
 
                 if m.sync {
-
                     ensure!(
                         m.remote.parent().is_some() && m.local.parent().is_some(),
                         "不能镜像盘根目录"
@@ -273,13 +248,10 @@ impl Project {
         mapping.sort_by_key(|m| std::cmp::Reverse(m.local.components().count()));
 
         for (i, a) in mapping.iter().enumerate() {
-
             for b in &mapping[i + 1..] {
-
                 ensure!(key(&a.local) != key(&b.local), "映射源重复 {} 和 {}", a.name, b.name);
 
                 if a.sync && b.sync {
-
                     ensure!(
                         under(&a.remote, &b.remote).is_none() && under(&b.remote, &a.remote).is_none(),
                         "镜像目标重叠 {} 和 {}",
@@ -298,10 +270,8 @@ impl Project {
         }
 
         let device = if !device.is_empty() {
-
             device.into()
         } else {
-
             local.device.or(global.device).unwrap_or_default()
         };
 
@@ -317,27 +287,23 @@ impl Project {
     }
 
     pub fn mapped(&self, path: &Path) -> Option<PathBuf> {
-
         self.mapping
             .iter()
             .find_map(|m| under(path, &m.local).map(|rest| m.remote.join(rest)))
     }
 
     pub fn map_arg(&self, arg: &mut String) {
-
         let path = Path::new(arg);
 
         if path.is_absolute()
             && !path.components().any(|c| matches!(c, Component::ParentDir))
             && let Some(target) = self.mapped(path)
         {
-
             *arg = target.to_string_lossy().into_owned();
         }
     }
 
     pub fn digest(&self) -> Result<String> {
-
         Ok(blake3::hash(&serde_json::to_vec(self)?).to_hex().to_string())
     }
 }

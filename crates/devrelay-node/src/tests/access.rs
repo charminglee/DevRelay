@@ -7,7 +7,6 @@ use super::Access;
 #[test]
 
 fn invitation_is_single_use_revocable_and_tracks_device_names() {
-
     let home = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.tmp")
         .join(relay_core::new_id());
@@ -35,7 +34,6 @@ fn invitation_is_single_use_revocable_and_tracks_device_names() {
     let code = access.open().unwrap();
 
     for _ in 0..5 {
-
         assert!(access.pair(&home, "pc", "x", None).is_err());
     }
 

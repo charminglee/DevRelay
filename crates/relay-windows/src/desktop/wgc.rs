@@ -21,11 +21,9 @@ use windows::core::{Interface, factory};
 use super::{check_size, encode};
 
 fn device() -> Result<IDirect3DDevice> {
-
     let mut d3d = None;
 
     unsafe {
-
         D3D11CreateDevice(
             None,
             D3D_DRIVER_TYPE_HARDWARE,
@@ -45,15 +43,11 @@ fn device() -> Result<IDirect3DDevice> {
 }
 
 fn frame(hwnd: HWND) -> Result<(SizeInt32, Vec<u8>)> {
-
     ensure!(GraphicsCaptureSession::IsSupported()?, "系统不支持窗口图形捕获");
 
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
 
-    let item: GraphicsCaptureItem = unsafe {
-
-        interop.CreateForWindow(hwnd)?
-    };
+    let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(hwnd)? };
 
     let size = item.Size()?;
 
@@ -69,14 +63,12 @@ fn frame(hwnd: HWND) -> Result<(SizeInt32, Vec<u8>)> {
     let (send, receive) = mpsc::sync_channel(1);
 
     let token = pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
-
         let _ = send.try_send(());
 
         Ok(())
     }))?;
 
     let result = (|| -> Result<_> {
-
         session.StartCapture()?;
 
         receive.recv_timeout(Duration::from_secs(3)).context("等待窗口帧超时")?;
@@ -117,16 +109,13 @@ fn frame(hwnd: HWND) -> Result<(SizeInt32, Vec<u8>)> {
 }
 
 pub(super) fn capture(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<(i32, i32, Vec<u8>)> {
-
     unsafe {
-
         RoInitialize(RO_INIT_MULTITHREADED)?;
     }
 
     let result = frame(HWND(hwnd));
 
     unsafe {
-
         RoUninitialize();
     }
 

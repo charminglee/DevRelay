@@ -7,7 +7,6 @@ struct Root(PathBuf);
 
 impl Root {
     fn create() -> Self {
-
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .canonicalize()
             .unwrap()
@@ -26,7 +25,6 @@ impl Root {
 
 impl Drop for Root {
     fn drop(&mut self) {
-
         fs::remove_dir_all(&self.0).unwrap();
     }
 }
@@ -34,7 +32,6 @@ impl Drop for Root {
 #[test]
 
 fn nested_mapping_and_override() {
-
     let root = Root::create();
 
     fs::write(
@@ -96,9 +93,7 @@ sync=false
 #[test]
 
 fn reject_unsafe_mirror_paths() {
-
     for path in ["", "..", "x/../../y", "x:y", "C:/disk", "x/file:stream", "end."] {
-
         assert!(!safe_relative(Path::new(path)), "{path}");
     }
 
@@ -107,7 +102,6 @@ fn reject_unsafe_mirror_paths() {
     let root = Root::create();
 
     for dst in ["D:/", "../outside", "//server/share/remote"] {
-
         fs::write(root.0.join("devrelay.toml"),format!("version=1\n[test]\nremote_workdir='D:/work'\n[[mapping]]\nname='s'\nlocal='./src'\nremote='{dst}'\nsync=true\n")).unwrap();
 
         assert!(Project::load(&root.0, &root.0, "").is_err());

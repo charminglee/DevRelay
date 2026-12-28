@@ -158,18 +158,15 @@ struct JsonInput {
 
 impl JsonInput {
     fn parse(&self, stream: impl Read) -> Result<Value> {
-
         let mut buffer = String::new();
 
         let source = if self.stdin {
-
             stream.take(MAX_FRAME as u64 + 1).read_to_string(&mut buffer)?;
 
             ensure!(buffer.len() <= MAX_FRAME, "工具参数超出请求上限");
 
             buffer.as_str()
         } else {
-
             self.args.as_deref().unwrap_or("{}")
         };
 
@@ -183,29 +180,23 @@ impl JsonInput {
 
 impl Tools {
     fn request(&self) -> Result<Request> {
-
         match self {
             Self::Servers(page) | Self::List { page, .. } => {
-
                 let mut args = json!({});
 
                 if let Some(cursor) = &page.cursor {
-
                     args["cursor"] = json!(cursor);
                 }
 
                 if let Some(limit) = page.limit {
-
                     args["limit"] = json!(limit);
                 }
 
                 if let Self::List { server, .. } = self {
-
                     args["server"] = json!(server);
 
                     Ok(Request::new("list_tools", args))
                 } else {
-
                     Ok(Request::new("list_servers", args))
                 }
             },
@@ -217,18 +208,15 @@ impl Tools {
                 wait,
                 timeout,
             } => {
-
                 let arguments = input.parse(io::stdin().lock())?;
 
                 let mut args = json!({"server":server,"tool":tool,"arguments":arguments});
 
                 if *wait {
-
                     args["wait"] = json!(true);
                 }
 
                 if let Some(seconds) = timeout {
-
                     args["timeout_s"] = json!(seconds);
                 }
 
@@ -239,7 +227,6 @@ impl Tools {
 }
 
 fn input(prompt: &str) -> Result<String> {
-
     eprint!("{prompt}");
 
     io::stderr().flush()?;
@@ -253,7 +240,6 @@ fn input(prompt: &str) -> Result<String> {
 
 impl Args {
     fn request(&self) -> Result<Request> {
-
         let mut req = match &self.cmd {
             Command::Discover => Request::new("discover", json!({})),
             Command::Pair {
@@ -261,7 +247,6 @@ impl Args {
                 name,
                 fingerprint,
             } => {
-
                 let fp = match fingerprint {
                     Some(s) => s.clone(),
                     None => input("请核对并输入笔记本上的 SHA-256 指纹 > ")?,
@@ -285,25 +270,21 @@ impl Args {
                 path,
                 relative,
             } => {
-
                 let mut args = json!({});
 
                 if let Some(name) = mapping {
-
                     ensure!(!name.is_empty(), "映射名称不能为空");
 
                     args["mapping"] = json!(name);
                 }
 
                 if let Some(dir) = path {
-
                     relay_core::config::resolve(dir, None)?;
 
                     args["path"] = json!(dir);
                 }
 
                 if let Some(dir) = relative {
-
                     ensure!(safe_relative(dir), "--relative 需要映射内相对目录");
 
                     args["relative"] = json!(dir);
@@ -324,7 +305,6 @@ impl Args {
                 }),
             ),
             Command::UpdateNode { package } => {
-
                 let source = match package {
                     Some(path) => std::path::absolute(path)?,
                     None => std::env::current_exe()?.with_file_name(relay_protocol::update::NAME),
@@ -333,27 +313,22 @@ impl Args {
                 Request::new("update", json!({"package":source}))
             },
             Command::Stop { if_epoch, if_idle } => {
-
                 let mut args = json!({});
 
                 if let Some(epoch) = if_epoch {
-
                     ensure!(!epoch.is_empty(), "会话代次不能为空");
 
                     args["if_epoch"] = json!(epoch);
                 }
 
                 if *if_idle {
-
                     args["if_idle"] = json!(true);
                 }
 
                 Request::new(
                     if *if_idle || if_epoch.is_some() {
-
                         "stop_if"
                     } else {
-
                         "stop"
                     },
                     args,
@@ -372,13 +347,11 @@ impl Args {
                 | Command::Unpair { .. }
                 | Command::UpdateNode { .. }
         ) {
-
             let root = match &self.project {
                 Some(p) => project_root(p, true)?,
                 None => match project_root(&std::env::current_dir()?, false) {
                     Ok(p) => p,
                     Err(_) if matches!(self.cmd, Command::Status | Command::Tools(Tools::Servers(_))) => {
-
                         return Ok(req);
                     },
                     Err(e) => return Err(e),
@@ -389,7 +362,6 @@ impl Args {
         }
 
         if let Command::Observe { tool, .. } = &self.cmd {
-
             ensure!(req.args.get("project_root").is_none(), "请通过 --project 指定项目");
 
             req.args["project_root"] = json!(req.root);
@@ -412,18 +384,15 @@ impl Args {
     }
 
     pub async fn invoke(&self) -> Result<i32> {
-
         let home = home(false)?;
 
         if matches!(self.cmd, Command::Mcp) {
-
             crate::mcp::serve(home).await?;
 
             return Ok(0);
         }
 
         if matches!(self.cmd, Command::Daemon) {
-
             ipc::serve(home).await?;
 
             return Ok(0);
@@ -436,11 +405,9 @@ impl Args {
         let mut seq = 0u64;
 
         let call = ipc::invoke(&home, &request, |kind, bytes| {
-
             ensure!(run, "未预期的输出");
 
             if self.json {
-
                 seq += 1;
 
                 println!(
@@ -448,14 +415,12 @@ impl Args {
                     json!({"stream":kind,"seq":seq,"data_base64":STANDARD.encode(bytes)})
                 );
             } else if kind == "stdout" {
-
                 let mut stream = io::stdout().lock();
 
                 stream.write_all(bytes)?;
 
                 stream.flush()?;
             } else {
-
                 let mut stream = io::stderr().lock();
 
                 stream.write_all(bytes)?;
@@ -472,17 +437,13 @@ impl Args {
         };
 
         if self.json {
-
             println!("{result}");
         } else if !run {
-
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
 
         if run {
-
             if !self.json && result["output_complete"] == false {
-
                 eprintln!("DevRelay 已确认退出码，部分远程输出未能完整返回。");
             }
 
@@ -490,10 +451,8 @@ impl Args {
                 .as_i64()
                 .ok_or_else(|| Fault::new("OUTCOME_UNKNOWN", "run", "没有退出码"))? as i32)
         } else if request.op == "verify" && result["ok"] == false {
-
             Ok(1)
         } else if request.op == "call_tool" && result["isError"] == true {
-
             Ok(5)
         } else if request.args["wait"] == true
             && matches!(
@@ -501,10 +460,8 @@ impl Args {
                 Some("timeout" | "limit")
             )
         {
-
             Ok(124)
         } else {
-
             Ok(0)
         }
     }

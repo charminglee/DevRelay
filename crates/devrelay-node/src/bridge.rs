@@ -32,7 +32,6 @@ struct Listener(AtomicBool);
 
 impl ClientHandler for Listener {
     async fn on_tool_list_changed(&self, _ctx: NotificationContext<RoleClient>) {
-
         self.0.store(true, Ordering::Release);
     }
 }
@@ -40,11 +39,9 @@ impl ClientHandler for Listener {
 type Client = RunningService<RoleClient, Listener>;
 
 async fn connect(config: &Server, cwd: &Path) -> Result<Client> {
-
     let listener = Listener::default();
 
     if config.transport == "stdio" {
-
         let mut command = Command::new(config.command.as_ref().context("stdio 缺少 command")?);
 
         command
@@ -71,7 +68,6 @@ async fn connect(config: &Server, cwd: &Path) -> Result<Client> {
         .build()?;
 
     if config.transport == "sse" {
-
         return Ok(listener.serve(Legacy::connect(http, url).await?).await?);
     }
 
@@ -93,7 +89,6 @@ struct Connection {
 
 impl Connection {
     async fn open(config: &Server, cwd: &Path) -> Result<Self> {
-
         let client = connect(config, cwd).await?;
 
         let tools = client.list_all_tools_with_max_pages(128).await?;
@@ -106,9 +101,7 @@ impl Connection {
     }
 
     async fn close(self) {
-
         if let Ok(service) = Arc::try_unwrap(self.client) {
-
             let _ = timeout(Duration::from_secs(4), service.cancel()).await;
         }
     }
@@ -123,21 +116,17 @@ struct Slot {
 
 impl Slot {
     async fn ready(&mut self, config: &Server, cwd: &Path) -> Result<(Arc<Client>, Arc<Vec<Tool>>)> {
-
         if let Some(link) = self.connection.as_mut()
             && link.config == *config
             && !link.client.is_closed()
         {
-
             if !link.client.service().0.swap(false, Ordering::AcqRel) {
-
                 return Ok((link.client.clone(), link.tools.clone()));
             }
 
             if let Ok(Ok(tools)) =
                 timeout(Duration::from_secs(12), link.client.list_all_tools_with_max_pages(128)).await
             {
-
                 link.tools = Arc::new(tools.items);
 
                 return Ok((link.client.clone(), link.tools.clone()));
@@ -145,14 +134,11 @@ impl Slot {
         }
 
         if let Some(old) = self.connection.take() {
-
             old.close().await;
         }
 
         for attempt in 0..2 {
-
             if attempt > 0 {
-
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
 
@@ -160,7 +146,6 @@ impl Slot {
 
             match attempt {
                 Ok(Ok(link)) => {
-
                     let pair = (link.client.clone(), link.tools.clone());
 
                     self.connection = Some(link);
@@ -170,12 +155,9 @@ impl Slot {
                     return Ok(pair);
                 },
                 Ok(Err(e)) => {
-
                     let cause = if config.transport == "stdio" {
-
                         format!("{e:#}")
                     } else {
-
                         "无法初始化或读取 HTTP 服务的工具清单，请检查地址与服务状态".into()
                     };
 
@@ -198,7 +180,6 @@ impl Slot {
     }
 
     fn state(&self, config: &Server) -> Value {
-
         let status = match &self.connection {
             Some(link) if link.config != *config => "changed",
             Some(link) if !link.client.is_closed() => "connected",
@@ -216,18 +197,14 @@ pub struct Services(Mutex<BTreeMap<String, Arc<Gate<Slot>>>>);
 
 impl Services {
     fn slot(&self, name: &str) -> Arc<Gate<Slot>> {
-
         self.0.lock().unwrap().entry(name.into()).or_default().clone()
     }
 
     pub async fn close(&self) {
-
         let slots = std::mem::take(&mut *self.0.lock().unwrap());
 
         for slot in slots.into_values() {
-
             if let Some(connection) = slot.lock().await.connection.take() {
-
                 connection.close().await;
             }
         }
@@ -236,7 +213,6 @@ impl Services {
 
 impl Session {
     pub async fn downstream(&self, node: &Node, r: &Request) -> Result<Value> {
-
         let name = r.arg("server")?;
 
         let config = Config::load(&node.home)?
@@ -258,23 +234,18 @@ impl Session {
         let cwd = &self.project.test.remote_workdir;
 
         let (client, tools) = if cached {
-
             let Ok(guard) = slot.try_lock() else {
-
                 return Ok(Value::Null);
             };
 
             let Some(link) = guard.connection.as_ref().filter(|c| {
-
                 c.config == config && !c.client.is_closed() && !c.client.service().0.load(Ordering::Acquire)
             }) else {
-
                 return Ok(Value::Null);
             };
 
             (link.client.clone(), link.tools.clone())
         } else {
-
             tokio::select! {
                 biased;
                 _=action.cancel.cancelled()=>return Err(Fault::new("CANCELLED","mcp.connect","已取消连接").into()),
@@ -283,7 +254,6 @@ impl Session {
         };
 
         if r.op == "list_tools" {
-
             return paginate(
                 r,
                 tools
@@ -300,7 +270,6 @@ impl Session {
             .ok_or_else(|| Fault::new("MCP_TOOL_NOT_FOUND", "mcp.describe", format!("下游未提供工具 {name}")))?;
 
         if r.op == "describe_tool" {
-
             return Ok(serde_json::to_value(tool)?);
         }
 
@@ -311,7 +280,6 @@ impl Session {
         let validator = jsonschema::validator_for(&schema).stage("MCP_SCHEMA", "mcp.schema")?;
 
         if let Err(e) = validator.validate(args) {
-
             return Err(Fault::new("INVALID_ARGUMENT", "mcp.arguments", e.to_string()).into());
         }
 
@@ -336,7 +304,6 @@ impl Session {
                 Err(Fault::new("MCP_PROTOCOL", "mcp.receive", error.to_string()).into())
             },
             Err(_) => {
-
                 let mut guard = slot.lock().await;
 
                 if guard
@@ -344,13 +311,11 @@ impl Session {
                     .as_ref()
                     .is_some_and(|c| Arc::ptr_eq(&client, &c.client))
                 {
-
                     guard.connection.take();
 
                     guard.error = Some("下游响应中断".into());
 
                     if self.active() {
-
                         let _ = guard.ready(&config, cwd).await;
                     }
                 }
@@ -367,13 +332,11 @@ impl Session {
 }
 
 pub async fn probe(server: &Server, cwd: &Path) -> Result<usize> {
-
     let mut slot = Slot::default();
 
     let (_, tools) = slot.ready(server, cwd).await?;
 
     if let Some(link) = slot.connection.take() {
-
         link.close().await;
     }
 
@@ -382,7 +345,6 @@ pub async fn probe(server: &Server, cwd: &Path) -> Result<usize> {
 
 impl Node {
     pub fn registered(&self, peer: &str, r: &Request) -> Result<Value> {
-
         let root = key(Path::new(&r.root));
 
         let session = self
@@ -393,16 +355,13 @@ impl Node {
         let config = Config::load(&self.home)?;
 
         let items = config.mcp.iter().map(|cfg| {
-
             let mut v = if let Some(active) = &session {
-
                 let slot = active.services.slot(&cfg.name);
 
                 slot.try_lock()
                     .map(|s| s.state(cfg))
                     .unwrap_or_else(|_| json!({"status":"connecting"}))
             } else {
-
                 json!({"status":"registered"})
             };
 

@@ -5,7 +5,6 @@ use relay_core::config::{Project, safe_relative};
 use serde_json::{Value, json};
 
 pub fn check_path(project: &Project, options: &Value) -> Result<Value> {
-
     let mapping = project
         .mapping
         .iter()
@@ -24,7 +23,6 @@ pub fn check_path(project: &Project, options: &Value) -> Result<Value> {
 
     // 仅解析联接并比较真实目录，始终按原映射盘点文件。
     let resolve = |path: &Path| -> Result<Option<PathBuf>> {
-
         match path.canonicalize() {
             Ok(dir) if dir.is_dir() => Ok(Some(dir)),
             Ok(_) => Ok(None),

@@ -51,7 +51,6 @@ struct Plan {
 }
 
 fn folder(id: &str) -> Result<String> {
-
     ensure!(
         id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
         "更新标识不合法"
@@ -61,7 +60,6 @@ fn folder(id: &str) -> Result<String> {
 }
 
 fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
-
     let mut f = File::create_new(path)?;
 
     f.write_all(contents)?;
@@ -72,7 +70,6 @@ fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
 }
 
 fn detached(path: &Path) -> Command {
-
     let mut command = Command::new(path);
 
     command
@@ -85,18 +82,15 @@ fn detached(path: &Path) -> Command {
 }
 
 pub fn last(home: &Path) -> Result<Value> {
-
     storage::read_or_default(&home.join("update.json"))
 }
 
 pub fn pending(home: &Path) -> Result<Option<String>> {
-
     storage::read_or_default(&home.join("update.pending"))
 }
 
 impl Plan {
     fn report(&self, home: &Path, state: &str, message: &str) -> Result<Value> {
-
         let result = json!({"id":self.id,"from":self.from,"to":self.target.version,"sha256":self.target.sha256,
             "state":state,"message":message,"updated_at":relay_core::now()});
 
@@ -108,7 +102,6 @@ impl Plan {
     }
 
     fn finish(&self, home: &Path, state: &str, message: &str) -> Result<()> {
-
         self.report(home, state, message)?;
 
         fs::remove_file(home.join("update.pending"))?;
@@ -117,7 +110,6 @@ impl Plan {
     }
 
     fn launch(&self, exe: &Path) -> Result<Child> {
-
         let mut command = detached(exe);
 
         command
@@ -127,12 +119,10 @@ impl Plan {
             .arg(self.mode.address.to_string());
 
         if self.mode.console {
-
             command.arg("--console");
         }
 
         if self.mode.no_discovery {
-
             command.arg("--no-discovery");
         }
 
@@ -140,7 +130,6 @@ impl Plan {
     }
 
     async fn check(&self, home: &Path, expected: &str) -> Result<()> {
-
         let identity = Identity::load(home)?;
 
         ensure!(identity.id() == self.node, "本机身份发生变化");
@@ -148,13 +137,10 @@ impl Plan {
         let mut address = self.mode.address;
 
         if address.ip().is_unspecified() {
-
             address.set_ip(
                 if address.is_ipv4() {
-
                     std::net::Ipv4Addr::LOCALHOST.into()
                 } else {
-
                     std::net::Ipv6Addr::LOCALHOST.into()
                 },
             );
@@ -178,7 +164,6 @@ impl Plan {
     }
 
     async fn boot(&self, home: &Path, exe: &Path, expected: &str) -> Result<()> {
-
         let mut child = self.launch(exe)?;
 
         let until = Instant::now() + Duration::from_secs(15);
@@ -186,14 +171,12 @@ impl Plan {
         let mut failed = String::new();
 
         while Instant::now() < until {
-
             sleep(Duration::from_millis(300)).await;
 
             ensure!(child.try_wait()?.is_none(), "候选版本启动后立即退出");
 
             match timeout(Duration::from_secs(2), self.check(home, expected)).await {
                 Ok(Ok(())) => {
-
                     sleep(Duration::from_millis(600)).await;
 
                     ensure!(child.try_wait()?.is_none(), "新进程在健康检查期间退出");
@@ -206,7 +189,6 @@ impl Plan {
         }
 
         if child.try_wait()?.is_none() {
-
             child.kill()?;
 
             child.wait()?;
@@ -218,7 +200,6 @@ impl Plan {
 
 impl Node {
     pub fn version(&self) -> Result<Value> {
-
         let mut info = capabilities();
 
         info["version"] = json!(VERSION);
@@ -233,13 +214,11 @@ impl Node {
     }
 
     pub fn update_status(&self) -> Result<Value> {
-
         let mut info = self.version()?;
 
         let digest = match self.maintenance.hash.get() {
             Some(hash) => hash.clone(),
             None => {
-
                 let digest = file_hash(&std::env::current_exe()?)?;
 
                 let _ = self.maintenance.hash.set(digest.clone());
@@ -256,9 +235,7 @@ impl Node {
     }
 
     pub async fn update(&self, peer: &str, req: &Request, input: &mut Streaming<Frame>, tx: &Output) -> Result<Value> {
-
         {
-
             let mut gate = self.maintenance.switching.lock().unwrap();
 
             ensure!(
@@ -275,14 +252,11 @@ impl Node {
             .stage("UPDATE_FAILED", "update.stage");
 
         if result.is_err() {
-
             *self.maintenance.switching.lock().unwrap() = false;
         } else {
-
             let shutdown = self.shutdown.clone();
 
             tokio::spawn(async move {
-
                 sleep(Duration::from_millis(650)).await;
 
                 shutdown.cancel();
@@ -299,7 +273,6 @@ impl Node {
         input: &mut Streaming<Frame>,
         tx: &Output,
     ) -> Result<Value> {
-
         let manifest: Manifest = serde_json::from_value(req.args.clone())?;
 
         manifest.validate()?;
@@ -320,13 +293,11 @@ impl Node {
         let mut bytes = Vec::with_capacity(manifest.bytes);
 
         loop {
-
             let frame = timeout(Duration::from_secs(30), input.message())
                 .await??
                 .context("更新流中断")?;
 
             if frame.kind == "commit" {
-
                 break;
             }
 
@@ -350,7 +321,6 @@ impl Node {
         let home = self.home.clone();
 
         tokio::task::spawn_blocking(move || {
-
             manifest.verify(&bytes)?;
 
             fs::create_dir(&dir).context("无法写入安装目录")?;
@@ -360,7 +330,6 @@ impl Node {
             let candidate = dir.join("candidate.exe");
 
             let result = (|| {
-
                 write_file(&candidate, &bytes)?;
 
                 let old_hash = file_hash(&exe)?;
@@ -385,7 +354,6 @@ impl Node {
                 storage::write(&home.join("update.pending"), &plan.id)?;
 
                 if let Err(e) = detached(&previous).arg("--apply-update").arg(&plan.id).spawn() {
-
                     plan.finish(&home, "failed", &e.to_string())?;
 
                     return Err(e.into());
@@ -395,9 +363,7 @@ impl Node {
             })();
 
             if result.is_err() {
-
                 for name in ["previous.exe", "candidate.exe", "plan.json"] {
-
                     let _ = fs::remove_file(dir.join(name));
                 }
 
@@ -411,9 +377,7 @@ impl Node {
 }
 
 async fn replace(from: &Path, to: &Path) -> Result<()> {
-
     for i in 0..20 {
-
         match fs::rename(from, to) {
             Ok(()) => return Ok(()),
             Err(e) if i == 19 => return Err(e).context("无法切换程序，请检查文件锁和写入权限"),
@@ -425,7 +389,6 @@ async fn replace(from: &Path, to: &Path) -> Result<()> {
 }
 
 pub fn recover(home: &Path, id: &str) -> Result<()> {
-
     let exe = std::env::current_exe()?;
 
     let dir = exe.parent().context("缺少安装目录")?.join(folder(id)?);
@@ -449,7 +412,6 @@ pub fn recover(home: &Path, id: &str) -> Result<()> {
 }
 
 pub async fn apply(home: &Path, id: &str, recovery: bool) -> Result<()> {
-
     let previous = std::env::current_exe()?;
 
     let dir = previous.parent().context("缺少版本目录")?;
@@ -478,14 +440,11 @@ pub async fn apply(home: &Path, id: &str, recovery: bool) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(15);
 
     loop {
-
         if storage::lock(&home.join("instance.lock")).is_ok() {
-
             break;
         }
 
         if Instant::now() > deadline {
-
             plan.finish(home, "failed", "旧进程仍在运行，未切换版本")?;
 
             return Ok(());
@@ -497,7 +456,6 @@ pub async fn apply(home: &Path, id: &str, recovery: bool) -> Result<()> {
     let candidate = dir.join("candidate.exe");
 
     let activation = async {
-
         ensure!(!recovery, "恢复上次中断的版本切换");
 
         ensure!(file_hash(&exe)? == plan.old_hash, "已安装程序已改变");
@@ -518,15 +476,12 @@ pub async fn apply(home: &Path, id: &str, recovery: bool) -> Result<()> {
     match activation {
         Ok(()) => plan.finish(home, "succeeded", "执行端已重启并通过本机双向 TLS 健康检查"),
         Err(e) => {
-
             let reason = format!("{e:#}");
 
             plan.report(home, "recovering", &reason)?;
 
             let restore = async {
-
                 if !file_hash(&exe).is_ok_and(|hash| hash == plan.old_hash) {
-
                     let temp = dir.join("restore.exe");
 
                     let _ = fs::remove_file(&temp);
@@ -545,7 +500,6 @@ pub async fn apply(home: &Path, id: &str, recovery: bool) -> Result<()> {
             match restore {
                 Ok(()) => plan.finish(home, "rolled_back", &reason),
                 Err(e) => {
-
                     plan.report(
                         home,
                         "rollback_failed",

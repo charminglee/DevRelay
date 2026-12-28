@@ -23,13 +23,11 @@ pub type Connection = TlsStream<TcpStream>;
 const HANDSHAKE: Duration = Duration::from_secs(6);
 
 pub fn init() {
-
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 // 握手前只交换公开证书。必须在 TLS 内证明持有对应私钥，已配对设备还需匹配持久化指纹。
 async fn exchange_cert(stream: &mut TcpStream, local: &Identity) -> Result<CertificateDer<'static>> {
-
     stream.set_nodelay(true)?;
 
     stream.write_all(b"DR01").await?;
@@ -56,7 +54,6 @@ async fn exchange_cert(stream: &mut TcpStream, local: &Identity) -> Result<Certi
 }
 
 async fn accept(mut stream: TcpStream, local: Arc<Identity>, permitted: impl Fn(&str) -> bool) -> Result<Connection> {
-
     let peer = exchange_cert(&mut stream, &local).await?;
 
     ensure!(permitted(&fingerprint(&peer)), "未配对");
@@ -93,7 +90,6 @@ pub fn incoming(
     local: Arc<Identity>,
     permitted: impl Fn(&str) -> bool+Send+Sync+'static,
 ) -> ReceiverStream<std::io::Result<Connection>> {
-
     let (tx, rx) = mpsc::channel(16);
 
     let permits = Arc::new(Semaphore::new(32));
@@ -101,34 +97,28 @@ pub fn incoming(
     let permitted = Arc::new(permitted);
 
     tokio::spawn(async move {
-
         loop {
-
             let result = tokio::select! {
                 r=listener.accept()=>r,
                 _=tx.closed()=>break,
             };
 
             let Ok((socket, _)) = result else {
-
                 tokio::time::sleep(Duration::from_millis(100)).await;
 
                 continue;
             };
 
             let Ok(permit) = permits.clone().try_acquire_owned() else {
-
                 continue;
             };
 
             let (local, permitted, tx) = (local.clone(), permitted.clone(), tx.clone());
 
             tokio::spawn(async move {
-
                 let _permit = permit;
 
                 if let Ok(Ok(tls)) = timeout(HANDSHAKE, accept(socket, local, |id| permitted(id))).await {
-
                     let _ = tx.send(Ok(tls)).await;
                 }
             });
@@ -139,7 +129,6 @@ pub fn incoming(
 }
 
 async fn secure(local: Arc<Identity>, device: Device) -> Result<TokioIo<tokio_rustls::client::TlsStream<TcpStream>>> {
-
     let mut stream = TcpStream::connect(&device.address).await?;
 
     let peer = exchange_cert(&mut stream, &local).await?;
@@ -170,7 +159,6 @@ async fn secure(local: Arc<Identity>, device: Device) -> Result<TokioIo<tokio_ru
 }
 
 pub async fn connect(local: Arc<Identity>, device: Device) -> Result<Channel> {
-
     let connector = service_fn(move |_| secure(local.clone(), device.clone()));
 
     // 自定义 connector 已经完成双向 TLS，Endpoint 不再包第二层 TLS。

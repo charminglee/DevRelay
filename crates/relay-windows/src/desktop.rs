@@ -24,29 +24,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 mod wgc;
 
 fn session(pid: u32) -> Result<u32> {
-
     let mut id = 0;
 
-    ensure!(
-        unsafe {
-
-            ProcessIdToSessionId(pid, &mut id)
-        } != 0,
-        "不能识别登录会话"
-    );
+    ensure!(unsafe { ProcessIdToSessionId(pid, &mut id) } != 0, "不能识别登录会话");
 
     Ok(id)
 }
 
 fn desktop_name(handle: HDESK) -> Result<String> {
-
     let mut name = [0u16; 256];
 
     let mut len = 0;
 
     ensure!(
         unsafe {
-
             GetUserObjectInformationW(
                 handle,
                 UOI_NAME,
@@ -62,28 +53,20 @@ fn desktop_name(handle: HDESK) -> Result<String> {
 }
 
 fn interactive() -> Result<()> {
-
     ensure!(
         session(std::process::id())? != 0,
         "当前为非交互会话，请在登录用户桌面启动 DevRelayNode"
     );
 
-    let current = desktop_name(unsafe {
+    let current = desktop_name(unsafe { GetThreadDesktop(GetCurrentThreadId()) })?;
 
-        GetThreadDesktop(GetCurrentThreadId())
-    })?;
-
-    let desktop = unsafe {
-
-        OpenInputDesktop(0, 0, DESKTOP_READOBJECTS)
-    };
+    let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
 
     ensure!(!desktop.is_null(), "当前桌面锁定或权限不足");
 
     let input = desktop_name(desktop);
 
     unsafe {
-
         CloseDesktop(desktop);
     }
 
@@ -96,13 +79,9 @@ fn interactive() -> Result<()> {
 }
 
 fn owner(hwnd: HWND) -> Result<(String, u32, String)> {
-
     let mut pid = 0;
 
-    let tid = unsafe {
-
-        GetWindowThreadProcessId(hwnd, &mut pid)
-    };
+    let tid = unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
 
     ensure!(
         tid != 0 && pid != 0 && pid != std::process::id(),
@@ -113,10 +92,7 @@ fn owner(hwnd: HWND) -> Result<(String, u32, String)> {
 
     ensure!(sid == session(std::process::id())?, "窗口不在当前登录会话");
 
-    let process = unsafe {
-
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-    };
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
 
     ensure!(!process.is_null(), "无法访问窗口进程");
 
@@ -133,11 +109,9 @@ fn owner(hwnd: HWND) -> Result<(String, u32, String)> {
     let mut size = path.len() as u32;
 
     let valid = unsafe {
-
         let valid = GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user);
 
         if QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut size) == 0 {
-
             size = 0;
         }
 
@@ -156,10 +130,7 @@ fn owner(hwnd: HWND) -> Result<(String, u32, String)> {
 
     let mut class = [0u16; 256];
 
-    let len = unsafe {
-
-        GetClassNameW(hwnd, class.as_mut_ptr(), 256)
-    };
+    let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), 256) };
 
     ensure!(len > 0, "窗口已关闭");
 
@@ -175,13 +146,11 @@ fn owner(hwnd: HWND) -> Result<(String, u32, String)> {
 }
 
 fn window(hwnd: HWND) -> Result<(Value, RECT)> {
-
     let mut rect = RECT::default();
 
     let mut cloaked = 0u32;
 
     unsafe {
-
         ensure!(
             IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &mut rect) != 0,
             "窗口不可见"
@@ -199,10 +168,7 @@ fn window(hwnd: HWND) -> Result<(Value, RECT)> {
 
     let mut title = [0u16; 1024];
 
-    let count = unsafe {
-
-        GetWindowTextW(hwnd, title.as_mut_ptr(), 1024)
-    };
+    let count = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), 1024) };
 
     let title = String::from_utf16_lossy(&title[..count.max(0) as usize]);
 
@@ -214,11 +180,8 @@ fn window(hwnd: HWND) -> Result<(Value, RECT)> {
 }
 
 unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> i32 {
-
     if let Ok((entry, _)) = window(hwnd) {
-
         unsafe {
-
             (*(data as *mut Vec<Value>)).push(entry);
         }
     }
@@ -233,17 +196,11 @@ struct Display {
 }
 
 unsafe extern "system" fn collect_display(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> i32 {
-
     let mut m = MONITORINFOEXW::default();
 
     m.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
 
-    if unsafe {
-
-        GetMonitorInfoW(h, &mut m.monitorInfo)
-    } != 0
-    {
-
+    if unsafe { GetMonitorInfoW(h, &mut m.monitorInfo) } != 0 {
         let d = Display {
             id:      String::from_utf16_lossy(&m.szDevice).trim_end_matches('\0').into(),
             rect:    m.monitorInfo.rcMonitor,
@@ -251,7 +208,6 @@ unsafe extern "system" fn collect_display(h: HMONITOR, _: HDC, _: *mut RECT, dat
         };
 
         unsafe {
-
             (*(data as *mut Vec<Display>)).push(d);
         }
     }
@@ -260,12 +216,10 @@ unsafe extern "system" fn collect_display(h: HMONITOR, _: HDC, _: *mut RECT, dat
 }
 
 fn displays() -> Result<Vec<Display>> {
-
     let mut list = Vec::new();
 
     ensure!(
         unsafe {
-
             EnumDisplayMonitors(
                 null_mut(),
                 null(),
@@ -280,25 +234,17 @@ fn displays() -> Result<Vec<Display>> {
 }
 
 pub fn list() -> Result<(Vec<Value>, Vec<Value>)> {
-
     interactive()?;
 
     let mut list = Vec::new();
 
-    let old = unsafe {
+    let old = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
-        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
-    };
-
-    let result = unsafe {
-
-        EnumWindows(Some(collect_window), std::ptr::from_mut(&mut list) as isize)
-    };
+    let result = unsafe { EnumWindows(Some(collect_window), std::ptr::from_mut(&mut list) as isize) };
 
     let screens = displays();
 
     unsafe {
-
         SetThreadDpiAwarenessContext(old);
     }
 
@@ -307,7 +253,6 @@ pub fn list() -> Result<(Vec<Value>, Vec<Value>)> {
     let screens = screens?
         .into_iter()
         .map(|d| {
-
             json!({"display_id":d.id,"primary":d.primary,
         "width":d.rect.right-d.rect.left,"height":d.rect.bottom-d.rect.top})
         })
@@ -317,7 +262,6 @@ pub fn list() -> Result<(Vec<Value>, Vec<Value>)> {
 }
 
 fn lookup(id: &str) -> Result<(HWND, Value, RECT)> {
-
     let raw = id.split('-').next().context("无效窗口标识")?;
 
     let hwnd = usize::from_str_radix(raw, 16)? as HWND;
@@ -330,18 +274,13 @@ fn lookup(id: &str) -> Result<(HWND, Value, RECT)> {
 }
 
 pub fn info(id: &str) -> Result<Value> {
-
     interactive()?;
 
-    let old = unsafe {
-
-        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
-    };
+    let old = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
     let out = lookup(id);
 
     unsafe {
-
         SetThreadDpiAwarenessContext(old);
     }
 
@@ -349,13 +288,11 @@ pub fn info(id: &str) -> Result<Value> {
 }
 
 fn encode(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>> {
-
     let mut rgb = Vec::with_capacity(bgra.len() / 4 * 3);
 
     let mut nonblack = false;
 
     for pixel in bgra.as_chunks::<4>().0 {
-
         nonblack |= pixel[..3].iter().any(|c| *c > 0);
 
         rgb.extend([pixel[2], pixel[1], pixel[0]]);
@@ -381,24 +318,17 @@ fn encode(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn print_window(call: impl FnOnce() -> i32) -> Result<()> {
-
     unsafe {
-
         SetLastError(0);
     }
 
     if call() != 0 {
-
         return Ok(());
     }
 
-    let code = unsafe {
-
-        GetLastError()
-    };
+    let code = unsafe { GetLastError() };
 
     if code == 0 {
-
         bail!("PrintWindow 失败，GetLastError=0，系统未提供扩展错误信息");
     }
 
@@ -406,7 +336,6 @@ fn print_window(call: impl FnOnce() -> i32) -> Result<()> {
 }
 
 fn check_size(w: i32, h: i32) -> Result<()> {
-
     ensure!(
         w > 0 && h > 0 && i64::from(w) * i64::from(h) <= 24_000_000,
         "捕获尺寸异常或超过 2400 万像素"
@@ -416,7 +345,6 @@ fn check_size(w: i32, h: i32) -> Result<()> {
 }
 
 fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
-
     let w = rect.right - rect.left;
 
     let h = rect.bottom - rect.top;
@@ -440,7 +368,6 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
 
     // DIB 在恢复旧对象并删除位图前有效。窗口捕获失败时不回退到屏幕区域。
     unsafe {
-
         let screen = GetDC(null_mut());
 
         ensure!(!screen.is_null(), "桌面不可用");
@@ -450,7 +377,6 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
         let bmp = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &mut data, null_mut(), 0);
 
         let result = (|| {
-
             ensure!(!dc.is_null() && !bmp.is_null() && !data.is_null(), "无法分配图像缓冲区");
 
             let old = SelectObject(dc, bmp);
@@ -458,13 +384,10 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
             ensure!(!old.is_null(), "选择图像缓冲区失败");
 
             let capture = if let Some(hwnd) = window {
-
                 print_window(|| PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT))
             } else if BitBlt(dc, 0, 0, w, h, screen, rect.left, rect.top, SRCCOPY | CAPTUREBLT) == 0 {
-
                 Err(anyhow!("捕获失败，请核实窗口权限和桌面状态"))
             } else {
-
                 Ok(())
             };
 
@@ -480,12 +403,10 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
         })();
 
         if !bmp.is_null() {
-
             DeleteObject(bmp);
         }
 
         if !dc.is_null() {
-
             DeleteDC(dc);
         }
 
@@ -496,7 +417,6 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
 }
 
 fn capture_target(id: &str) -> Result<(HWND, Value, RECT)> {
-
     let (hwnd, meta, rect) = lookup(id)?;
 
     ensure!(
@@ -507,7 +427,6 @@ fn capture_target(id: &str) -> Result<(HWND, Value, RECT)> {
     let mut affinity = 0;
 
     unsafe {
-
         GetWindowDisplayAffinity(hwnd, &mut affinity);
     }
 
@@ -523,16 +442,13 @@ fn window_image(
     gdi: Result<Vec<u8>>,
     graphics_capture: impl FnOnce() -> Result<(i32, i32, Vec<u8>)>,
 ) -> Result<Vec<u8>> {
-
     match gdi {
         Ok(bytes) => {
-
             meta["capture_method"] = json!("PrintWindow");
 
             Ok(bytes)
         },
         Err(error) => {
-
             let (width, height, bytes) =
                 graphics_capture().with_context(|| format!("{error:#}，Windows Graphics Capture 也未能捕获该窗口"))?;
 
@@ -550,20 +466,16 @@ fn window_image(
 }
 
 fn capture_once(id: Option<&str>, display: Option<&str>) -> Result<Value> {
-
     interactive()?;
 
     unsafe {
-
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
     let (mut meta, image) = if let Some(id) = id {
-
         let (hwnd, mut meta, rect) = capture_target(id)?;
 
         let bytes = window_image(&mut meta, pixels(rect, Some(hwnd)), || {
-
             let (hwnd, _, _) = capture_target(id)?;
 
             wgc::capture(hwnd)
@@ -573,7 +485,6 @@ fn capture_once(id: Option<&str>, display: Option<&str>) -> Result<Value> {
 
         (meta, bytes)
     } else {
-
         let target = displays()?
             .into_iter()
             .find(|d| display.map_or(d.primary, |s| s == d.id))
@@ -600,7 +511,6 @@ fn capture_once(id: Option<&str>, display: Option<&str>) -> Result<Value> {
 }
 
 pub fn capture(window: Option<String>, screen: Option<String>) -> Result<Value> {
-
     static BUSY: AtomicBool = AtomicBool::new(false);
 
     ensure!(!BUSY.swap(true, Ordering::AcqRel), "上次捕获尚未结束");
@@ -608,7 +518,6 @@ pub fn capture(window: Option<String>, screen: Option<String>) -> Result<Value> 
     let (send, receive) = mpsc::sync_channel(1);
 
     let spawn = std::thread::Builder::new().name("capture".into()).spawn(move || {
-
         let result = capture_once(window.as_deref(), screen.as_deref());
 
         BUSY.store(false, Ordering::Release);
@@ -617,7 +526,6 @@ pub fn capture(window: Option<String>, screen: Option<String>) -> Result<Value> 
     });
 
     if let Err(e) = spawn {
-
         BUSY.store(false, Ordering::Release);
 
         return Err(e.into());

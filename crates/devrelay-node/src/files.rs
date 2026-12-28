@@ -26,11 +26,9 @@ const TEXT_MAX: usize = 256 * 1024;
 const IMAGE_MAX: u64 = 8 * 1024 * 1024;
 
 fn resolve(project: &Project, r: &Request, name: &str) -> Result<PathBuf> {
-
     let path = Path::new(name);
 
     if !path.is_absolute() {
-
         ensure!(
             r.args["path_origin"] != "local" && safe_relative(path),
             "远程相对路径不合法或缺少本地绝对路径"
@@ -49,7 +47,6 @@ fn resolve(project: &Project, r: &Request, name: &str) -> Result<PathBuf> {
     );
 
     if r.args["path_origin"] == "local" {
-
         return project.mapped(path).context("本地路径未命中映射");
     }
 
@@ -57,20 +54,15 @@ fn resolve(project: &Project, r: &Request, name: &str) -> Result<PathBuf> {
 }
 
 fn link(m: &Metadata) -> bool {
-
     m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 fn info(path: &Path, m: &Metadata) -> Value {
-
     let kind = if link(m) {
-
         "link"
     } else if m.is_dir() {
-
         "directory"
     } else {
-
         "file"
     };
 
@@ -84,7 +76,6 @@ fn info(path: &Path, m: &Metadata) -> Value {
 }
 
 fn image(path: &Path, size: u64) -> Result<Value> {
-
     ensure!(size <= IMAGE_MAX, "图片大小 {size} 字节，超过 8 MiB，请先生成缩略图");
 
     let mut bytes = Vec::new();
@@ -117,7 +108,6 @@ struct Lines {
 
 impl Lines {
     fn open(path: &Path, req: &Request) -> Result<Self> {
-
         let file = File::options()
             .read(true)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
@@ -132,15 +122,12 @@ impl Lines {
         let bom = Encoding::for_bom(file.fill_buf()?);
 
         let encoding = if let Some(name) = req.args["encoding"].as_str() {
-
             Encoding::for_label(name.as_bytes()).context("不支持的文本编码")?
         } else {
-
             bom.map(|b| b.0).unwrap_or(UTF_8)
         };
 
         if let Some((detected, len)) = bom {
-
             ensure!(detected == encoding, "指定的编码与 BOM 不符");
 
             file.consume(len);
@@ -155,15 +142,12 @@ impl Lines {
     }
 
     fn next(&mut self) -> Result<Option<String>> {
-
         self.buffer.clear();
 
         if self.encoding == UTF_16LE || self.encoding == UTF_16BE {
-
             let newline = if self.encoding == UTF_16LE { [10, 0] } else { [0, 10] };
 
             while !self.file.fill_buf()?.is_empty() && self.buffer.len() <= TEXT_MAX {
-
                 let mut pair = [0; 2];
 
                 self.file.read_exact(&mut pair)?;
@@ -171,12 +155,10 @@ impl Lines {
                 self.buffer.extend(pair);
 
                 if pair == newline {
-
                     break;
                 }
             }
         } else {
-
             self.file
                 .by_ref()
                 .take((TEXT_MAX + 1) as u64)
@@ -184,7 +166,6 @@ impl Lines {
         }
 
         if self.buffer.is_empty() {
-
             return Ok(None);
         }
 
@@ -200,7 +181,6 @@ impl Lines {
             .encoding
             .decode_without_bom_handling_and_without_replacement(&self.buffer)
             .ok_or_else(|| {
-
                 Fault::new(
                     "ENCODING",
                     "file.decode",
@@ -217,14 +197,12 @@ impl Lines {
 }
 
 fn check(cancel: &CancellationToken) -> Result<()> {
-
     ensure!(!cancel.is_cancelled(), Fault::new("CANCELLED", "file", "已取消读取"));
 
     Ok(())
 }
 
 fn read(path: &Path, req: &Request, cancel: &CancellationToken) -> Result<Value> {
-
     let start = req.args["start_line"].as_u64().unwrap_or(1);
 
     let count = req.args["line_count"].as_u64().unwrap_or(u32::MAX as u64);
@@ -240,13 +218,10 @@ fn read(path: &Path, req: &Request, cancel: &CancellationToken) -> Result<Value>
     let mut next = None;
 
     loop {
-
         check(cancel)?;
 
         if lines == count {
-
             if !input.file.fill_buf()?.is_empty() {
-
                 next = Some(input.number + 1);
             }
 
@@ -254,17 +229,14 @@ fn read(path: &Path, req: &Request, cancel: &CancellationToken) -> Result<Value>
         }
 
         let Some(line) = input.next()? else {
-
             break;
         };
 
         if input.number < start {
-
             continue;
         }
 
         if text.len() + line.len() > TEXT_MAX {
-
             ensure!(lines > 0, "转换为 UTF-8 后该行超过 256 KiB");
 
             next = Some(input.number);
@@ -284,7 +256,6 @@ fn read(path: &Path, req: &Request, cancel: &CancellationToken) -> Result<Value>
 }
 
 fn snippet(line: &str, pos: usize, needle: &str) -> Value {
-
     let start = line.ceil_char_boundary(pos.saturating_sub(100));
 
     let end = line.floor_char_boundary((pos + needle.len() + 100).min(start + 1024).min(line.len()));
@@ -293,7 +264,6 @@ fn snippet(line: &str, pos: usize, needle: &str) -> Value {
 }
 
 fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value> {
-
     let glob = r.args["glob"].as_str().unwrap_or("**/*");
 
     let matcher = GlobBuilder::new(glob)
@@ -321,7 +291,6 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
     let mut walk = walk;
 
     'walk: while let Some(entry) = walk.next() {
-
         check(cancel)?;
 
         let entry = entry?;
@@ -331,14 +300,11 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
         let m = fs::symlink_metadata(target)?;
 
         if link(&m) && entry.file_type().is_dir() {
-
             walk.skip_current_dir();
         }
 
         if listing {
-
             if !page.push(info(target, &m)) {
-
                 break;
             }
 
@@ -346,27 +312,21 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
         }
 
         if link(&m) || !m.is_file() {
-
             continue;
         }
 
         let candidate = if glob.contains(['\\', '/']) {
-
             target.strip_prefix(path)?
         } else {
-
             Path::new(entry.file_name())
         };
 
         if !matcher.is_match(candidate) {
-
             continue;
         }
 
         if r.op == "search_files" {
-
             if !page.push(info(target, &m)) {
-
                 break;
             }
 
@@ -378,11 +338,9 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
         let mut input = match Lines::open(target, r) {
             Ok(input) => input,
             Err(e) => {
-
                 skipped += 1;
 
                 if errors.len() < 10 {
-
                     errors.push(json!({"path":target,"message":e.to_string()}));
                 }
 
@@ -391,13 +349,11 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
         };
 
         loop {
-
             check(cancel)?;
 
             match input.next() {
                 Ok(Some(line)) => {
                     if let Some(index) = line.find(needle) {
-
                         let mut found = snippet(&line, index, needle);
 
                         found["path"] = json!(target);
@@ -405,18 +361,15 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
                         found["line"] = json!(input.number);
 
                         if !page.push(found) {
-
                             break 'walk;
                         }
                     }
                 },
                 Ok(None) => break,
                 Err(e) => {
-
                     skipped += 1;
 
                     if errors.len() < 10 {
-
                         errors.push(json!({"path":target,"message":e.to_string()}));
                     }
 
@@ -436,7 +389,6 @@ fn search(path: &Path, r: &Request, cancel: &CancellationToken) -> Result<Value>
 }
 
 fn batch(project: &Project, req: &Request, cancel: &CancellationToken) -> Result<Value> {
-
     let requests = req.args["requests"].as_array().context("缺少 requests 数组")?;
 
     ensure!((1..=16).contains(&requests.len()), "一次允许 1 至 16 项只读操作");
@@ -444,7 +396,6 @@ fn batch(project: &Project, req: &Request, cancel: &CancellationToken) -> Result
     let mut results = Vec::with_capacity(requests.len());
 
     for item in requests {
-
         check(cancel)?;
 
         let tool = item["tool"].as_str().context("缺少 tool")?;
@@ -471,12 +422,10 @@ fn batch(project: &Project, req: &Request, cancel: &CancellationToken) -> Result
 }
 
 pub fn inspect(project: &Project, req: &Request, cancel: &CancellationToken) -> Result<Value> {
-
     check(cancel)?;
 
     match req.op.as_str() {
         "read_changes" | "wait_for_content" => {
-
             return logs::changes(project, req, cancel).stage("FILE_ERROR", "file.log");
         },
         "batch_read" => return batch(project, req, cancel).stage("INVALID_ARGUMENT", "file.batch"),
@@ -489,11 +438,9 @@ pub fn inspect(project: &Project, req: &Request, cancel: &CancellationToken) -> 
         .stage("INVALID_ARGUMENT", "file.path")?;
 
     let run = || -> Result<Value> {
-
         let m = fs::symlink_metadata(&target)?;
 
         if req.op == "file_info" {
-
             return Ok(info(&target, &m));
         }
 
@@ -504,7 +451,6 @@ pub fn inspect(project: &Project, req: &Request, cancel: &CancellationToken) -> 
             "read_file" => read(&target, req, cancel),
             "tail_file" => logs::tail(&target, req),
             "list_directory" | "search_files" | "search_content" => {
-
                 ensure!(m.is_dir(), "需要目录路径");
 
                 search(&target, req, cancel)

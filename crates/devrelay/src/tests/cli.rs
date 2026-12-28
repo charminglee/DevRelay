@@ -1,7 +1,6 @@
 use super::*;
 
 fn request(args: &[&str]) -> Request {
-
     Args::try_parse_from(["devrelay", "--project", "E:/sample"].iter().chain(args))
         .unwrap()
         .request()
@@ -11,7 +10,6 @@ fn request(args: &[&str]) -> Request {
 #[test]
 
 fn discovery_and_call_use_the_existing_mcp_routes() {
-
     let mut req = request(&["tools", "servers"]);
 
     assert_eq!(req.op, "list_servers");
@@ -58,7 +56,6 @@ fn discovery_and_call_use_the_existing_mcp_routes() {
 #[test]
 
 fn stdin_accepts_multiline_utf8_objects_only() {
-
     let input = JsonInput {
         args:  None,
         stdin: true,
@@ -72,7 +69,6 @@ fn stdin_accepts_multiline_utf8_objects_only() {
     );
 
     for text in ["", "null", "[]", "true", "{}{}"] {
-
         assert!(input.parse(text.as_bytes()).is_err());
     }
 
@@ -83,7 +79,6 @@ fn stdin_accepts_multiline_utf8_objects_only() {
         vec!["--timeout", "5"],
         vec!["--wait", "--timeout", "0"],
     ] {
-
         assert!(Args::try_parse_from(cli.into_iter().chain(bad)).is_err());
     }
 }
@@ -91,7 +86,6 @@ fn stdin_accepts_multiline_utf8_objects_only() {
 #[test]
 
 fn observation_accepts_only_read_only_tools_and_valid_inputs() {
-
     let req = request(&[
         "observe",
         "read_file",
@@ -109,7 +103,6 @@ fn observation_accepts_only_read_only_tools_and_valid_inputs() {
         r#"{"path":"test","line_count":0}"#,
         r#"{"path":"test","project_root":"E:/other"}"#,
     ] {
-
         assert!(
             Args::try_parse_from([
                 "devrelay",
@@ -130,7 +123,6 @@ fn observation_accepts_only_read_only_tools_and_valid_inputs() {
 #[test]
 
 fn stop_with_conditions_does_not_fall_back_to_unconditional_stop() {
-
     assert_eq!(request(&["stop"]).op, "stop");
 
     let conditional = request(&["stop", "--if-idle", "--if-epoch", "one"]);

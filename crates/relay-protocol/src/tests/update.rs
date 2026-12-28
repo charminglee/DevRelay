@@ -3,7 +3,6 @@ use super::*;
 #[test]
 
 fn rejects_wrong_binary_version_and_corrupt_bytes() {
-
     let mut bytes = vec![0; 2048];
 
     bytes[0..2].copy_from_slice(b"MZ");
@@ -40,7 +39,6 @@ fn rejects_wrong_binary_version_and_corrupt_bytes() {
 #[test]
 
 fn standalone_executable_requires_an_unambiguous_version() {
-
     assert!(Manifest::from_executable(b"DevRelayNode/win-x64/v1/invalid/").is_err());
 
     let mut data = b"DevRelayNode/win-x64/v1/0.2.0-rc.1/".to_vec();
@@ -55,7 +53,6 @@ fn standalone_executable_requires_an_unambiguous_version() {
 #[test]
 
 fn limited_input_rejects_oversize_sources() {
-
     assert!(read_limited(b"ok".as_slice(), 2).is_ok());
 
     assert!(read_limited(b"not".as_slice(), 2).is_err());

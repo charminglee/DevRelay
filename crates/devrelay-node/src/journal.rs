@@ -16,7 +16,6 @@ pub struct Journal(Mutex<Connection>);
 
 impl Journal {
     pub fn open(home: &Path) -> Result<Self> {
-
         let db = Connection::open(home.join("operations.db"))?;
 
         db.execute_batch(
@@ -42,7 +41,6 @@ impl Journal {
     }
 
     pub fn claim(&self, peer: &str, req: &Request) -> Result<()> {
-
         let digest = fingerprint(&serde_json::to_vec(req)?);
 
         let db = self.0.lock().unwrap();
@@ -53,7 +51,6 @@ impl Journal {
         )?;
 
         if rows == 0 {
-
             let old: String = db.query_row(
                 "SELECT digest FROM calls WHERE peer=?1 AND id=?2",
                 params![peer, req.id],
@@ -72,14 +69,11 @@ impl Journal {
     }
 
     pub fn complete(&self, peer: &str, req: &Request, result: &Result<Value>) -> Result<()> {
-
         let summary = match result {
             Ok(v) => {
-
                 json!({"state":"completed","exit_code":v.get("exit_code"),"batch":v.get("batch"),"duration_ms":v.get("duration_ms")})
             },
             Err(e) => {
-
                 let fault = Fault::wrap(e, "NODE_ERROR", "node", &req.id);
 
                 json!({"state":fault.outcome,"code":fault.code})
@@ -95,7 +89,6 @@ impl Journal {
     }
 
     pub fn inspect(&self, peer: &str, id: &str) -> Result<Value> {
-
         let outcome: Option<Option<String>> = self
             .0
             .lock()
@@ -114,7 +107,6 @@ impl Journal {
     }
 
     pub fn record(&self, peer: &str, root: &str, epoch: &str, state: &str) -> Result<()> {
-
         self.0.lock().unwrap().execute(
             "INSERT OR REPLACE INTO projects(peer,root,epoch,state,updated) VALUES (?1,?2,?3,?4,?5)",
             params![peer, root, epoch, state, now() as i64],
@@ -124,7 +116,6 @@ impl Journal {
     }
 
     pub fn last(&self, peer: &str, root: &str) -> Result<Option<(String, String)>> {
-
         Ok(self
             .0
             .lock()

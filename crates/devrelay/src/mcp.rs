@@ -33,16 +33,13 @@ struct Capture {
 
 impl Capture {
     fn push(&mut self, chunk: &[u8]) {
-
         self.bytes += chunk.len();
 
         if chunk.len() >= TAIL {
-
             self.tail.clear();
 
             self.tail.extend_from_slice(&chunk[chunk.len() - TAIL..]);
         } else {
-
             let discard = (self.tail.len() + chunk.len()).saturating_sub(TAIL);
 
             self.tail.drain(..discard);
@@ -52,13 +49,10 @@ impl Capture {
     }
 
     fn append(self, out: &mut Value, key: &str) {
-
         let mut data = self.tail.as_slice();
 
         if self.bytes > TAIL {
-
             while data.first().is_some_and(|b| b & 0xC0 == 0x80) {
-
                 data = &data[1..];
             }
         }
@@ -82,7 +76,6 @@ struct Frontend {
 
 impl Frontend {
     async fn perform(&self, request: &Request, context: &RequestContext<RoleServer>) -> Result<CallToolResult> {
-
         let mut stdout = Capture::default();
 
         let mut stderr = Capture::default();
@@ -100,18 +93,15 @@ impl Frontend {
             request.op.as_str(),
             "call_tool" | "read_image" | "capture_screen" | "capture_window"
         ) {
-
             return Ok(serde_json::from_value(result)?);
         }
 
         if request.op == "run" {
-
             stdout.append(&mut result, "stdout");
 
             stderr.append(&mut result, "stderr");
 
             if result["exit_code"] != 0 {
-
                 return Ok(CallToolResult::structured_error(result));
             }
         }
@@ -121,7 +111,6 @@ impl Frontend {
 }
 
 fn request(name: &str, mut args: Value) -> Result<Request> {
-
     let op = match name {
         "begin_test" => "start",
         "end_test" if args.get("if_epoch").is_some() || args["if_idle"] == true => "stop_if",
@@ -135,14 +124,12 @@ fn request(name: &str, mut args: Value) -> Result<Request> {
     let mut req = Request::new(op, Value::Null);
 
     if let Some(Value::String(root)) = obj.remove("project_root") {
-
         ensure!(Path::new(&root).is_absolute(), "project_root 必须为绝对目录");
 
         req.root = project_root(Path::new(&root), true)?.to_string_lossy().into_owned();
     }
 
     if let Some(Value::String(name)) = obj.remove("device") {
-
         req.device = name;
     }
 
@@ -153,7 +140,6 @@ fn request(name: &str, mut args: Value) -> Result<Request> {
 
 impl ServerHandler for Frontend {
     fn get_info(&self) -> ServerConfig {
-
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(rmcp::model::Implementation::new("DevRelay", relay_core::VERSION))
             .with_instructions(
@@ -162,7 +148,6 @@ impl ServerHandler for Frontend {
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-
         self.tools.get(name).map(|item| item.tool.clone())
     }
 
@@ -171,7 +156,6 @@ impl ServerHandler for Frontend {
         _params: Option<PaginatedRequestParams>,
         _ctx: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-
         Ok(ListToolsResult::with_all_items(
             self.tools.values().map(|v| v.tool.clone()).collect(),
         ))
@@ -182,7 +166,6 @@ impl ServerHandler for Frontend {
         params: CallToolRequestParams,
         ctx: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-
         let invalid = |msg: String| ErrorData::invalid_params(msg, None);
 
         let definition = self
@@ -209,7 +192,6 @@ impl ServerHandler for Frontend {
 }
 
 pub async fn serve(home: PathBuf) -> Result<()> {
-
     let service = Frontend {
         home,
         tools: catalog()?,

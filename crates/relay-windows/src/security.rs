@@ -21,7 +21,6 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 use crate::wide;
 
 pub fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>> {
-
     ensure!(!input.is_empty(), "空的身份数据");
 
     let src = CRYPT_INTEGER_BLOB {
@@ -33,9 +32,7 @@ pub fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>> {
 
     // DPAPI 按当前用户加解密，返回的缓冲区由 LocalFree 释放。
     unsafe {
-
         let ok = if protect {
-
             CryptProtectData(
                 &src,
                 null(),
@@ -46,7 +43,6 @@ pub fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>> {
                 &mut out,
             )
         } else {
-
             CryptUnprotectData(
                 &src,
                 null_mut(),
@@ -59,7 +55,6 @@ pub fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>> {
         };
 
         if ok == 0 {
-
             return Err(io::Error::last_os_error().into());
         }
 
@@ -72,13 +67,10 @@ pub fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>> {
 }
 
 pub fn current_sid() -> Result<String> {
-
     unsafe {
-
         let mut token = null_mut();
 
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-
             return Err(io::Error::last_os_error().into());
         }
 
@@ -99,7 +91,6 @@ pub fn current_sid() -> Result<String> {
         CloseHandle(token);
 
         if ok == 0 {
-
             return Err(error.into());
         }
 
@@ -108,14 +99,12 @@ pub fn current_sid() -> Result<String> {
         let mut sid = null_mut();
 
         if ConvertSidToStringSidW(user.User.Sid, &mut sid) == 0 {
-
             return Err(io::Error::last_os_error().into());
         }
 
         let mut length = 0;
 
         while *sid.add(length) != 0 {
-
             length += 1;
         }
 
@@ -128,17 +117,14 @@ pub fn current_sid() -> Result<String> {
 }
 
 pub fn with_user_acl<T>(sid: &str, create: impl FnOnce(*mut c_void) -> io::Result<T>) -> Result<T> {
-
     let sddl = wide(format!("D:P(A;;GA;;;{sid})"));
 
     let mut desc = null_mut();
 
     unsafe {
-
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut desc, null_mut())
             == 0
         {
-
             return Err(io::Error::last_os_error().into());
         }
 

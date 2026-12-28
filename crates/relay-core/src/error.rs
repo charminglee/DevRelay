@@ -17,7 +17,6 @@ pub struct Fault {
 
 impl Fault {
     pub fn new(code: &str, stage: &str, message: impl Into<String>) -> Self {
-
         Self {
             code:       code.into(),
             stage:      stage.into(),
@@ -36,14 +35,12 @@ impl Fault {
     }
 
     pub fn wrap(error: &Error, code: &str, stage: &str, id: &str) -> Self {
-
         let mut fault = error
             .downcast_ref::<Self>()
             .cloned()
             .unwrap_or_else(|| Self::new(code, stage, format!("{error:#}")));
 
         if fault.request_id.is_empty() {
-
             fault.request_id = id.to_owned();
         }
 
@@ -51,7 +48,6 @@ impl Fault {
     }
 
     pub fn exit_code(&self) -> i32 {
-
         match self.code.as_str() {
             "CONFIG" | "INVALID_ARGUMENT" | "INVALID_PACKAGE" => 2,
             "UNAVAILABLE" | "UNAUTHORIZED" | "IDENTITY_MISMATCH" | "INCOMPATIBLE" => 3,
@@ -70,7 +66,6 @@ pub trait Stage<T> {
 
 impl<T, E: Into<Error>> Stage<T> for Result<T, E> {
     fn stage(self, code: &str, stage: &str) -> Result<T> {
-
         self.map_err(|e| Fault::wrap(&e.into(), code, stage, "").into())
     }
 }

@@ -3,7 +3,6 @@ use super::*;
 #[test]
 
 fn command_tail_preserves_utf8_and_reports_bytes() {
-
     let mut capture = Capture::default();
 
     capture.push(&vec![b'A'; TAIL]);
@@ -26,7 +25,6 @@ fn command_tail_preserves_utf8_and_reports_bytes() {
 #[test]
 
 fn schema_enforces_explicit_project_and_foreground_only() {
-
     let catalog = catalog().unwrap();
 
     let run = &catalog["run"].validator;
@@ -53,7 +51,6 @@ fn schema_enforces_explicit_project_and_foreground_only() {
 #[test]
 
 fn conditional_stop_cannot_be_mistaken_for_plain_stop() {
-
     let tools = catalog().unwrap();
 
     assert_eq!(tools.len(), 25);
@@ -65,7 +62,6 @@ fn conditional_stop_cannot_be_mistaken_for_plain_stop() {
     );
 
     for args in [json!({"if_epoch":"id"}), json!({"if_idle":true})] {
-
         assert_eq!(request("end_test", args).unwrap().op, "stop_if");
     }
 

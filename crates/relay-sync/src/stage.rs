@@ -17,9 +17,7 @@ struct Area {
 
 impl Drop for Area {
     fn drop(&mut self) {
-
         for path in &self.files {
-
             let _ = fs::remove_file(path);
         }
 
@@ -37,15 +35,12 @@ pub struct Stage {
 
 impl Stage {
     pub fn new(project: Project, plans: Plans) -> Result<Self> {
-
         let mut areas = BTreeMap::new();
 
         for m in project.mapping.iter().filter(|m| m.sync) {
-
             let delta = plans.get(&m.name).context("缺少映射计划")?;
 
             if delta.send.is_empty() {
-
                 continue;
             }
 
@@ -73,7 +68,6 @@ impl Stage {
     }
 
     pub fn file(&mut self, name: &str) -> Result<File> {
-
         let area = self.areas.get_mut(name).context("未知暂存区")?;
 
         let path = area.dir.join(area.files.len().to_string());
@@ -86,20 +80,16 @@ impl Stage {
     }
 
     pub fn commit(self, source: &Manifest, state: &Path) -> Result<()> {
-
         self.commit_indexed(source, state, &Index::default()).map(|_| ())
     }
 
     pub fn commit_indexed(self, source: &Manifest, state: &Path, index: &Index) -> Result<Counts> {
-
         for (name, area) in &self.areas {
-
             let send = &self.plans[name].send;
 
             ensure!(send.len() == area.files.len(), "文件数不一致");
 
             for (entry, path) in send.iter().zip(&area.files) {
-
                 let f = plain_file(path)?;
 
                 ensure!(
@@ -113,9 +103,7 @@ impl Stage {
         let mut guards = Vec::new();
 
         for mapping in self.project.mapping.iter().filter(|m| m.sync) {
-
             if !self.plans[&mapping.name].create_root {
-
                 guards.push(pin(&mapping.remote, false)?);
             }
         }
@@ -125,11 +113,9 @@ impl Stage {
         ensure!(before == self.plans, "目标在传输期间发生变化，请重新同步");
 
         for m in self.project.mapping.iter().filter(|m| m.sync) {
-
             let delta = &self.plans[&m.name];
 
             if !delta.changed() {
-
                 continue;
             }
 
@@ -154,7 +140,6 @@ impl Stage {
 }
 
 fn remove(root: &Path, relative: &Path) -> Result<()> {
-
     checked_name(relative)?;
 
     let target = root.join(relative);
@@ -166,21 +151,17 @@ fn remove(root: &Path, relative: &Path) -> Result<()> {
     ensure!(!reparse(&metadata), "删除前检测到链接 {}", target.display());
 
     if metadata.is_dir() {
-
         fs::remove_dir(&target)
     } else {
-
         fs::remove_file(&target)
     }
     .with_context(|| format!("删除 {}", target.display()))
 }
 
 fn apply(root: &Path, delta: &Plan, files: &[PathBuf]) -> Result<()> {
-
     let _root = pin(root, true)?;
 
     for (from, to) in &delta.rename {
-
         let src = root.join(from);
 
         let _parent = pin(src.parent().context("缺少父目录")?, false)?;
@@ -192,24 +173,20 @@ fn apply(root: &Path, delta: &Plan, files: &[PathBuf]) -> Result<()> {
 
     // 类型互换需要先腾出相同路径，其余删除留在写入之后。
     let (first, last): (Vec<_>, Vec<_>) = delta.remove.iter().partition(|path| {
-
         delta.dirs.iter().any(|dir| key(dir) == key(path)) || delta.send.iter().any(|e| under(path, &e.path).is_some())
     });
 
     for path in first {
-
         remove(root, path)?;
     }
 
     for dir in &delta.dirs {
-
         checked_name(dir)?;
 
         pin(&root.join(dir), true)?;
     }
 
     for (entry, file) in delta.send.iter().zip(files) {
-
         checked_name(&entry.path)?;
 
         let target = root.join(&entry.path);
@@ -226,7 +203,6 @@ fn apply(root: &Path, delta: &Plan, files: &[PathBuf]) -> Result<()> {
     }
 
     for path in last {
-
         remove(root, path)?;
     }
 

@@ -37,14 +37,11 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn from_executable(bytes: &[u8]) -> Result<Self> {
-
         let mut versions = bytes
             .windows(NODE_MARKER.len())
             .enumerate()
             .filter_map(|(offset, prefix)| {
-
                 if prefix != NODE_MARKER.as_bytes() {
-
                     return None;
                 }
 
@@ -73,7 +70,6 @@ impl Manifest {
     }
 
     pub fn validate(&self) -> Result<()> {
-
         ensure!(
             self.product == "DevRelayNode" && self.target == "windows-x86_64",
             "更新包不是 Windows x64 执行端"
@@ -97,7 +93,6 @@ impl Manifest {
     }
 
     pub fn verify(&self, bytes: &[u8]) -> Result<()> {
-
         self.validate()?;
 
         ensure!(
@@ -123,7 +118,6 @@ impl Manifest {
 }
 
 pub fn read_limited(input: impl Read, limit: usize) -> Result<Vec<u8>> {
-
     let mut data = Vec::new();
 
     input.take(limit as u64 + 1).read_to_end(&mut data)?;
@@ -134,7 +128,6 @@ pub fn read_limited(input: impl Read, limit: usize) -> Result<Vec<u8>> {
 }
 
 pub fn file_hash(path: &Path) -> Result<String> {
-
     use ring::digest::{Context, SHA256};
 
     let mut f = std::fs::File::open(path)?;
@@ -144,11 +137,9 @@ pub fn file_hash(path: &Path) -> Result<String> {
     let mut chunk = vec![0; crate::CHUNK];
 
     loop {
-
         let n = f.read(&mut chunk)?;
 
         if n == 0 {
-
             break;
         }
 
@@ -159,7 +150,6 @@ pub fn file_hash(path: &Path) -> Result<String> {
 }
 
 pub fn capabilities() -> Value {
-
     json!({"major":PROTOCOL_MAJOR,"minor":1,"maintenance":MAINTENANCE,"max_frame":crate::MAX_FRAME,
         "target":"windows-x86_64","capabilities":["session","run","mirror","mcp","files","desktop","update"]})
 }

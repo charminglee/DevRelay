@@ -19,14 +19,12 @@ use crate::controller::Controller;
 use crate::session::Active;
 
 async fn scan(project: Project, index: Index) -> Result<(Manifest, Counts)> {
-
     tokio::task::spawn_blocking(move || index.source(&project))
         .await?
         .stage("SYNC_BLOCKED", "sync.scan")
 }
 
 async fn exchange_plan(channel: Channel, r: &Request, bytes: &[u8]) -> Result<(Exchange, Value)> {
-
     ensure!(bytes.len() <= MAX_RESULT, "清单超过 32 MiB，请缩小映射范围");
 
     let mut rpc = Exchange::open(channel, r).await?;
@@ -34,7 +32,6 @@ async fn exchange_plan(channel: Channel, r: &Request, bytes: &[u8]) -> Result<(E
     let mut chunks = bytes.chunks(CHUNK).peekable();
 
     while let Some(chunk) = chunks.next() {
-
         let kind = if chunks.peek().is_some() { "part" } else { "result" };
 
         rpc.send.send(Frame::bytes(kind, chunk.to_vec())).await?;
@@ -52,7 +49,6 @@ async fn transmit(
     cancel: &CancellationToken,
     index: &Index,
 ) -> Result<Value> {
-
     let start = Instant::now();
 
     // 已确认过且无新通知的清单只用于提前请求计划。两端仍各自扫描，源不符时丢弃计划。
@@ -63,11 +59,9 @@ async fn transmit(
     let parallel = cached.is_some();
 
     let (data, counts, source_ms, mut rpc, plan, manifest_bytes) = if let Some((digest, previous)) = cached {
-
         let bytes = serde_json::to_vec(&digest)?;
 
         let local = async {
-
             let (data, counts) = scan(project.clone(), index.clone()).await?;
 
             ensure!(
@@ -82,7 +76,6 @@ async fn transmit(
 
         (data, counts, elapsed, rpc, plan, bytes.len())
     } else {
-
         let (data, counts) = scan(project.clone(), index.clone()).await?;
 
         let source_ms = start.elapsed().as_millis();
@@ -90,7 +83,6 @@ async fn transmit(
         if r.op == "verify_path"
             && let Some(relative) = r.args["options"]["relative"].as_str()
         {
-
             let dir = Path::new(relative);
 
             let name = r.args["options"]["mapping"].as_str().context("缺少映射")?;
@@ -112,7 +104,6 @@ async fn transmit(
         }
 
         if r.op == "sync" {
-
             r.args["full"] = json!(counts.full);
         }
 
@@ -124,14 +115,12 @@ async fn transmit(
     };
 
     if matches!(r.op.as_str(), "preview" | "verify_path") {
-
         return Ok(plan);
     }
 
     let plans: Plans = serde_json::from_value(plan)?;
 
     for (name, delta) in &plans {
-
         let mapping = project
             .mapping
             .iter()
@@ -139,7 +128,6 @@ async fn transmit(
             .context("未知映射")?;
 
         for file in &delta.send {
-
             let expected = data.get(name).and_then(|tree| tree.entries.get(&key(&file.path)));
 
             ensure!(expected == Some(file) && !file.dir(), "不接受清单之外的文件请求");
@@ -149,7 +137,6 @@ async fn transmit(
             let mut remaining = file.size;
 
             while remaining > 0 {
-
                 let n = remaining.min(CHUNK as u64) as usize;
 
                 let mut buf = vec![0; n];
@@ -168,7 +155,6 @@ async fn transmit(
     let mut recheck = Counts::default();
 
     if !parallel || plans.values().any(relay_sync::Plan::changed) || !index.changes_confirmed(r.batch) {
-
         let (current, checked) = scan(project.clone(), index.clone()).await?;
 
         ensure!(
@@ -188,11 +174,9 @@ async fn transmit(
     let mut summary = rpc.result().await?;
 
     if !parallel && summary["manifest_tag"].is_string() {
-
         let digest = index.remember_manifest(Arc::new(data))?;
 
         if summary["manifest_tag"] != digest {
-
             index.invalidate();
         }
     }
@@ -212,10 +196,8 @@ async fn transmit(
     let target_ms = u128::from(target_ms);
 
     let scan_ms = if parallel {
-
         source_ms.max(target_ms)
     } else {
-
         source_ms + target_ms
     };
 
@@ -236,11 +218,9 @@ async fn transmit(
 
 impl Controller {
     pub async fn preview(&self, request: &Request) -> Result<Value> {
-
         let path = Path::new(&request.root);
 
         let (mut project, channel) = if let Some(active) = self.projects.session(&key(path)) {
-
             ensure!(
                 request.device.is_empty() || request.device == active.project.device,
                 "运行期间不能更换设备"
@@ -250,7 +230,6 @@ impl Controller {
 
             (active.project, channel)
         } else {
-
             let project = Project::load(&self.home, path, &request.device)?;
 
             let (name, d) = self.device(&project.device)?;
@@ -261,23 +240,19 @@ impl Controller {
         };
 
         if let Some(name) = request.args["mapping"].as_str() {
-
             ensure!(
                 project.mapping.iter().any(|m| m.name == name && m.sync),
                 Fault::new("INVALID_MAPPING", "preview", format!("未找到启用同步的映射 {name}"))
             );
 
             for m in &mut project.mapping {
-
                 m.sync &= m.name == name;
             }
         }
 
         let r = if request.op == "verify" && request.args["path"].is_string() {
-
             Request::new("verify_path", json!({"project":project,"options":request.args}))
         } else {
-
             Request::new("preview", serde_json::to_value(&project)?)
         };
 
@@ -293,11 +268,9 @@ impl Controller {
         cancel: &CancellationToken,
         manual: bool,
     ) -> Result<Value> {
-
         let start = Instant::now();
 
         if !active.project.mapping.iter().any(|m| m.sync) {
-
             let mut summary = relay_sync::summary(&Plans::new(), false);
 
             summary["batch"] = json!(0);
@@ -308,12 +281,10 @@ impl Controller {
         }
 
         if manual || active.batch == 0 {
-
             active.index.invalidate();
         }
 
         for attempt in 1..=3 {
-
             let r = active.request("sync", json!({"manual":manual}));
 
             let root = r.root.clone();
@@ -324,28 +295,23 @@ impl Controller {
             };
 
             if let Err(error) = &result {
-
                 if error
                     .downcast_ref::<Fault>()
                     .is_some_and(|f| f.code == "SYNC_UNSTABLE" && f.stage == "sync.verify")
                 {
-
                     active.index.mark_changed();
                 } else {
-
                     active.index.invalidate();
                 }
             }
 
             match result {
                 Ok(mut value) => {
-
                     value["duration_ms"] = json!(start.elapsed().as_millis());
 
                     let batch = value["batch"].as_u64().context("缺少同步确认")?;
 
                     if active.batch != batch {
-
                         active.batch = batch;
 
                         self.projects.save(&self.home, &root, Some(active))?;
@@ -354,7 +320,6 @@ impl Controller {
                     return Ok(value);
                 },
                 Err(e) if attempt < 3 && e.downcast_ref::<Fault>().is_some_and(|f| f.code == "SYNC_UNSTABLE") => {
-
                     continue;
                 },
                 Err(e) => return Err(e),
@@ -365,14 +330,12 @@ impl Controller {
     }
 
     pub async fn watch(weak: Weak<Self>, root: String, active: Active) {
-
         let (tx, mut rx) = mpsc::channel(1);
 
         let index = active.index.clone();
 
         let Ok(mut watcher) = RecommendedWatcher::new(
             move |event: notify::Result<notify::Event>| {
-
                 match event {
                     Ok(e) if e.need_rescan() => index.invalidate(),
                     Ok(e) if e.kind.is_access() => return,
@@ -386,11 +349,9 @@ impl Controller {
             },
             Config::default().with_follow_symlinks(false),
         ) else {
-
             active.index.invalidate();
 
             if let Some(state) = weak.upgrade() {
-
                 state.projects.watch_error(&root, "无法启动文件监听");
             }
 
@@ -398,13 +359,10 @@ impl Controller {
         };
 
         for m in active.project.mapping.iter().filter(|m| m.sync) {
-
             if let Err(e) = watcher.watch(&m.local, RecursiveMode::Recursive) {
-
                 active.index.invalidate();
 
                 if let Some(state) = weak.upgrade() {
-
                     state.projects.watch_error(&root, &format!("{e}"));
                 }
 
@@ -419,7 +377,6 @@ impl Controller {
         let mut logged = None;
 
         loop {
-
             tokio::select! {
                 _=tokio::time::sleep(Duration::from_secs(1))=>{},
                 Some(_)=rx.recv()=>{
@@ -430,22 +387,18 @@ impl Controller {
             }
 
             let Some(state) = weak.upgrade() else {
-
                 break;
             };
 
             let Some(current) = state.projects.session(&root).filter(|s| s.epoch == active.epoch) else {
-
                 break;
             };
 
             if !dirty {
-
                 continue;
             }
 
             if !force && current.index.changes_confirmed(current.batch) {
-
                 dirty = false;
 
                 continue;
@@ -463,7 +416,6 @@ impl Controller {
 
             match result {
                 Ok(_) => {
-
                     dirty = false;
 
                     force = false;
@@ -473,7 +425,6 @@ impl Controller {
                     state.projects.watch_error(&root, "");
                 },
                 Err(e) => {
-
                     force = true;
 
                     let message = format!("{e:#}");
@@ -481,14 +432,12 @@ impl Controller {
                     state.projects.watch_error(&root, &message);
 
                     if logged.as_ref() != Some(&message) {
-
                         let _ = storage::audit(&state.home, &format!("{} sync blocked", active.epoch));
 
                         logged = Some(message);
                     }
 
                     if active.project.mapping.iter().any(|m| m.sync && !m.local.is_dir()) {
-
                         break;
                     }
 

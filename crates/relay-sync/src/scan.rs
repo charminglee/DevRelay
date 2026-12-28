@@ -23,7 +23,6 @@ pub struct Entry {
 
 impl Entry {
     pub fn dir(&self) -> bool {
-
         self.hash.is_none()
     }
 }
@@ -45,13 +44,11 @@ struct Filter {
 }
 
 fn patterns<'a>(lines: impl IntoIterator<Item=&'a str>) -> Result<Gitignore> {
-
     let mut builder = GitignoreBuilder::new("");
 
     builder.case_insensitive(true)?;
 
     for line in lines {
-
         builder.add_line(None, line)?;
     }
 
@@ -60,20 +57,16 @@ fn patterns<'a>(lines: impl IntoIterator<Item=&'a str>) -> Result<Gitignore> {
 
 impl Filter {
     fn new(p: &Project, m: &Mapping) -> Result<Self> {
-
         let mut layers = Vec::new();
 
         for lines in p.excludes.iter().chain([&m.exclude]) {
-
             layers.push(patterns(lines.iter().map(String::as_str))?);
         }
 
         let mut nested = Vec::new();
 
         for other in &p.mapping {
-
             if other.name == m.name {
-
                 continue;
             }
 
@@ -86,25 +79,19 @@ impl Filter {
     }
 
     fn ignored(&self, path: &Path, dir: bool, git: &[(PathBuf, Gitignore)]) -> bool {
-
         if path.file_name().is_some_and(|s| {
-
             s.eq_ignore_ascii_case(".git") || s.to_string_lossy().to_ascii_lowercase().starts_with(".devrelay-stage-")
         }) || self.nested.iter().any(|p| under(path, p).is_some())
             || self.layers.iter().any(|rules| rules.matched(path, dir).is_ignore())
         {
-
             return true;
         }
 
         for (base, ignore) in git.iter().rev() {
-
             if let Ok(rest) = path.strip_prefix(base) {
-
                 let rule = ignore.matched(rest, dir);
 
                 if !rule.is_none() {
-
                     return rule.is_ignore();
                 }
             }
@@ -126,7 +113,6 @@ struct Scanner<'a> {
 
 impl Scanner<'_> {
     fn collect(mut self, scan: &Scan<'_>) -> Result<Tree> {
-
         let guards = pin(self.root, false)?;
 
         let root = guards.last().context("不支持盘根映射")?;
@@ -141,7 +127,6 @@ impl Scanner<'_> {
     }
 
     fn visit(&self, relative: &Path, scan: &Scan<'_>, rules: &[(PathBuf, Gitignore)]) -> Result<()> {
-
         let parent = self.root.join(relative);
 
         // 递归时祖先目录已由上层持有，当前层只需锁定新进入的目录。
@@ -152,20 +137,15 @@ impl Scanner<'_> {
         let mut git = Cow::Borrowed(rules);
 
         if self.use_gitignore {
-
             if let Some(source) = self.source {
-
                 if let Some(lines) = source.rules.get(&key(relative)) {
-
                     git.to_mut().push((relative.to_owned(), patterns(lines.lines())?));
                 }
             } else {
-
                 let file = parent.join(".gitignore");
 
                 match std::fs::symlink_metadata(&file) {
                     Ok(meta) if meta.is_file() && !reparse(&meta) => {
-
                         let mut text = String::new();
 
                         plain_file(&file)?.read_to_string(&mut text)?;
@@ -185,7 +165,6 @@ impl Scanner<'_> {
             .collect::<std::io::Result<Vec<_>>>()?;
 
         items.into_par_iter().try_for_each(|item| {
-
             let name = item.file_name();
 
             checked_name(Path::new(&name))?;
@@ -199,19 +178,16 @@ impl Scanner<'_> {
             let index = key(&path);
 
             if reparse(&metadata) || self.filter.ignored(&path, dir, &git) || self.protected.contains(&index) {
-
                 self.data.lock().unwrap().protected.insert(path);
 
                 return Ok(());
             }
 
             let (size, hash) = if dir {
-
                 self.visit(&path, scan, &git)?;
 
                 (0, None)
             } else {
-
                 let (len, hash) = scan.digest(item.path(), self.indexed)?;
 
                 (len, Some(hash))
@@ -230,19 +206,15 @@ impl Scanner<'_> {
 }
 
 pub fn source(p: &Project) -> Result<Manifest> {
-
     Ok(Index::default().source(p)?.0)
 }
 
 impl Index {
     pub fn source(&self, p: &Project) -> Result<(Manifest, Counts)> {
-
         self.scan(|scan| {
-
             let mut trees = BTreeMap::new();
 
             for m in p.mapping.iter().filter(|m| m.sync) {
-
                 let scanner = Scanner {
                     root:          &m.local,
                     source:        None,
@@ -266,9 +238,7 @@ impl Index {
 }
 
 pub fn destination(p: &Project, m: &Mapping, source: &Tree, scan: &Scan<'_>) -> Result<Tree> {
-
     if !present(&m.remote)? {
-
         return Ok(Tree::default());
     }
 

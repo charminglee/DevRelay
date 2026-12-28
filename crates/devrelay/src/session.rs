@@ -33,7 +33,6 @@ pub struct Active {
 
 impl Active {
     pub fn request(&self, op: &str, args: Value) -> Request {
-
         let mut r = Request::new(op, args);
 
         r.root = key(&self.project.root);
@@ -59,7 +58,6 @@ pub struct Projects {
 
 impl Projects {
     pub fn load(home: &Path) -> Result<Self> {
-
         Ok(Self {
             active: Mutex::new(storage::read_or_default(&home.join("sessions.json"))?),
             ..Self::default()
@@ -67,55 +65,44 @@ impl Projects {
     }
 
     pub fn watch_error(&self, root: &str, message: &str) {
-
         let mut errors = self.errors.lock().unwrap();
 
         if message.is_empty() {
-
             errors.remove(root);
         } else {
-
             errors.insert(root.to_string(), message.to_string());
         }
     }
 
     pub fn last_error(&self, root: &str) -> Option<String> {
-
         self.errors.lock().unwrap().get(root).cloned()
     }
 
     pub fn empty(&self) -> bool {
-
         self.active.lock().unwrap().is_empty()
     }
 
     fn gate(&self, root: &str) -> Arc<Gate<()>> {
-
         self.gates.lock().unwrap().entry(root.to_owned()).or_default().clone()
     }
 
     pub fn session(&self, root: &str) -> Option<Active> {
-
         self.active.lock().unwrap().get(root).cloned()
     }
 
     pub fn save(&self, home: &Path, root: &str, active: Option<&Active>) -> Result<()> {
-
         let mut guard = self.active.lock().unwrap();
 
         let mut next = guard.clone();
 
         if let Some(session) = active {
-
             next.insert(root.to_owned(), session.clone());
         } else {
-
             next.remove(root);
 
             self.watch_error(root, "");
 
             if let Some((_, watcher)) = self.watchers.lock().unwrap().remove(root) {
-
                 watcher.abort();
             }
         }
@@ -128,7 +115,6 @@ impl Projects {
     }
 
     pub fn release_device(&self, home: &Path, id: &str) -> Result<()> {
-
         let mut guard = self.active.lock().unwrap();
 
         guard.retain(|_, s| s.fingerprint != id);
@@ -143,7 +129,6 @@ async fn forward(
     output: &mpsc::Sender<Frame>,
     cancel: CancellationToken,
 ) -> Result<Value> {
-
     let mut link = Exchange::open(channel.clone(), request)
         .await
         .stage("OUTCOME_UNKNOWN", "dispatch")?;
@@ -153,7 +138,6 @@ async fn forward(
     let mut cancelling = false;
 
     loop {
-
         tokio::select! {
             biased;
             _=cancel.cancelled(),if !cancelling=>{
@@ -175,15 +159,12 @@ async fn forward(
 
 impl Controller {
     pub fn watch_sessions(self: &Arc<Self>) {
-
         let active = self.projects.active.lock().unwrap().clone();
 
         let mut watchers = self.projects.watchers.lock().unwrap();
 
         for (key, session) in active {
-
             if !session.project.mapping.iter().any(|m| m.sync) {
-
                 continue;
             }
 
@@ -191,21 +172,18 @@ impl Controller {
                 .get(&key)
                 .is_some_and(|(epoch, task)| epoch == &session.epoch && !task.is_finished())
             {
-
                 continue;
             }
 
             let task = tokio::spawn(Self::watch(Arc::downgrade(self), key.clone(), session.clone()));
 
             if let Some((_, old)) = watchers.insert(key, (session.epoch, task)) {
-
                 old.abort();
             }
         }
     }
 
     pub async fn session_channel(&self, session: &Active) -> Result<Channel> {
-
         let (name, d) = self.device(&session.project.device)?;
 
         ensure!(
@@ -224,7 +202,6 @@ impl Controller {
         timing: &mut Timing,
         cancel: CancellationToken,
     ) -> Result<Value> {
-
         let mut project = Project::load(&self.home, Path::new(&req.root), &req.device)?;
 
         let (name, d) = self.device(&project.device)?;
@@ -254,7 +231,6 @@ impl Controller {
         };
 
         if info["reused"] == true {
-
             ensure!(
                 info["state"] == "ready" || info["state"] == "blocked",
                 Fault::new("BUSY", "start", "已有测试正在准备或停止，请先检查状态")
@@ -268,7 +244,6 @@ impl Controller {
         self.projects.save(&self.home, root, Some(&active))?;
 
         let prepare = async {
-
             let sync_start = Instant::now();
 
             let result = self.sync(&mut active, channel.clone(), &cancel, false).await;
@@ -289,7 +264,6 @@ impl Controller {
             let mut info = forward(channel.clone(), &ready, output, cancel.clone()).await?;
 
             if active.project.hooks.before_test.is_some() {
-
                 let sync_start = Instant::now();
 
                 let result = self.sync(&mut active, channel.clone(), &cancel, false).await;
@@ -308,7 +282,6 @@ impl Controller {
 
         match prepare.await {
             Ok(v) => {
-
                 info = v;
 
                 info["reused"] = json!(false);
@@ -316,18 +289,15 @@ impl Controller {
                 Ok(info)
             },
             Err(e) => {
-
                 let stop = active.request("stop", json!({}));
 
                 match call(channel, &stop).await {
                     Ok(_) => self.projects.save(&self.home, root, None)?,
                     Err(cleanup) => {
-
                         if cleanup
                             .downcast_ref::<Fault>()
                             .is_some_and(|f| f.code == "CLEANUP_FAILED")
                         {
-
                             self.projects.save(&self.home, root, None)?;
                         }
 
@@ -345,7 +315,6 @@ impl Controller {
     }
 
     async fn verify(&self, req: &Request) -> Result<Value> {
-
         ensure!(
             req.args["path"].is_null() || req.args["mapping"].is_string(),
             "核对联接需要指定映射"
@@ -375,7 +344,6 @@ impl Controller {
             "modified",
             "unexpected",
         ] {
-
             let count = plans
                 .values()
                 .map(|p| p[field].as_u64())
@@ -400,7 +368,6 @@ impl Controller {
         output: mpsc::Sender<Frame>,
         cancel: CancellationToken,
     ) -> Result<Value> {
-
         ensure!(Path::new(&req.root).is_absolute(), "需要项目根目录");
 
         let root = key(Path::new(&req.root));
@@ -414,7 +381,6 @@ impl Controller {
         let result = self.dispatch(req, &root, output, cancel, &mut timing, &mut epoch).await;
 
         if !epoch.is_empty() {
-
             self.projects
                 .stats
                 .record(&root, &epoch, timing.finish(req, start, &result));
@@ -432,7 +398,6 @@ impl Controller {
         timing: &mut Timing,
         epoch: &mut String,
     ) -> Result<Value> {
-
         let queue = Instant::now();
 
         let gate = self.projects.gate(root);
@@ -440,7 +405,6 @@ impl Controller {
         let idle_only = req.op == "stop_if" && req.args["if_idle"] == true;
 
         let stop_epoch = if req.op == "stop_if" {
-
             let expected = req.args["if_epoch"].as_str().filter(|s| !s.is_empty());
 
             ensure!(idle_only || expected.is_some(), "缺少结束条件");
@@ -459,7 +423,6 @@ impl Controller {
 
             epoch
         } else {
-
             None
         };
 
@@ -472,16 +435,13 @@ impl Controller {
                     .is_some_and(|s| s.project.device == req.device))
             && let Some(token) = self.projects.preparing.lock().unwrap().get(root)
         {
-
             token.cancel();
         }
 
         let lock = if idle_only {
-
             gate.try_lock()
                 .map_err(|_| Fault::new("BUSY", "stop", "项目仍在准备、同步或派发请求"))?
         } else {
-
             gate.lock().await
         };
 
@@ -490,7 +450,6 @@ impl Controller {
         let existing = self.projects.session(root);
 
         if let Some(s) = &existing {
-
             epoch.clone_from(&s.epoch);
 
             timing.batch = s.batch;
@@ -502,7 +461,6 @@ impl Controller {
         );
 
         if let Some(active) = &existing {
-
             ensure!(
                 req.epoch.is_empty() || req.epoch == active.epoch,
                 Fault::new("STALE_SESSION", "watch", "已切换到其他会话")
@@ -515,14 +473,11 @@ impl Controller {
         }
 
         if req.op == "verify" || (req.op == "sync" && req.args["dry_run"] == true) {
-
             let check = Instant::now();
 
             let result = if req.op == "verify" {
-
                 self.verify(req).await
             } else {
-
                 self.preview(req).await
             };
 
@@ -532,17 +487,14 @@ impl Controller {
         }
 
         if req.op == "start" {
-
             // 同一代次始终使用开始时的设备与映射，项目文件可能已被修改或移除。
             if let Some(active) = &existing {
-
                 let channel = self.session_channel(active).await?;
 
                 let probe = active.request("heartbeat", json!({}));
 
                 match call(channel, &probe).await {
                     Ok(mut info) if matches!(info["state"].as_str(), Some("ready" | "blocked")) => {
-
                         info["reused"] = json!(true);
 
                         return Ok(info);
@@ -571,7 +523,6 @@ impl Controller {
             if let Ok(v) = &result
                 && let Some(id) = v["epoch"].as_str()
             {
-
                 *epoch = id.to_owned();
             }
 
@@ -581,7 +532,6 @@ impl Controller {
         }
 
         if req.op == "stop_if" {
-
             ensure!(
                 existing.as_ref().map(|s| &s.epoch) == stop_epoch.as_ref(),
                 Fault::new("STALE_SESSION", "stop", "已切换到其他会话")
@@ -589,14 +539,12 @@ impl Controller {
         }
 
         if matches!(req.op.as_str(), "stop" | "stop_if") && existing.is_none() {
-
             return Ok(json!({"state":"closed","already_closed":true}));
         }
 
         let mut active = existing.ok_or_else(|| Fault::new("NO_ACTIVE_TEST", "session", "请先运行 devrelay start"))?;
 
         if req.op == "watch" && req.args["notification"] == true && active.index.changes_confirmed(active.batch) {
-
             timing.shared_sync = true;
 
             return Ok(json!({"batch":active.batch,"changed":false,"coalesced":true}));
@@ -605,7 +553,6 @@ impl Controller {
         let channel = self.session_channel(&active).await?;
 
         if matches!(req.op.as_str(), "list_tools" | "describe_tool") && active.project.mapping.iter().any(|m| m.sync) {
-
             let mut probe = active.request(&req.op, req.args.clone());
 
             probe.args["cached_only"] = json!(true);
@@ -613,7 +560,6 @@ impl Controller {
             let cached = call(channel.clone(), &probe).await.stage("UNAVAILABLE", "mcp.cache")?;
 
             if !cached.is_null() {
-
                 return Ok(cached);
             }
         }
@@ -627,7 +573,6 @@ impl Controller {
                 "sync" | "watch" | "run" | "call_tool" | "list_tools" | "describe_tool"
             )
         {
-
             let sync_start = Instant::now();
 
             let result = self.sync(&mut active, channel.clone(), &cancel, req.op == "sync").await;
@@ -635,10 +580,8 @@ impl Controller {
             timing.sync_ms = sync_start.elapsed().as_millis() as u64;
 
             if let Err(e) = &result {
-
                 self.projects.watch_error(root, &format!("{e:#}"));
             } else {
-
                 self.projects.watch_error(root, "");
             }
 
@@ -649,7 +592,6 @@ impl Controller {
             timing.synced(&summary);
 
             if req.op == "sync" || req.op == "watch" {
-
                 return Ok(summary);
             }
         }
@@ -659,9 +601,7 @@ impl Controller {
         r.id = req.id.clone();
 
         if matches!(req.op.as_str(), "stop" | "stop_if") {
-
             let _exclusive = if idle_only {
-
                 Some(
                     active
                         .pending
@@ -669,19 +609,15 @@ impl Controller {
                         .map_err(|_| Fault::new("BUSY", "stop", "控制端仍有调用正在执行"))?,
                 )
             } else {
-
                 None
             };
 
             let value = match call(channel, &r).await.stage("OUTCOME_UNKNOWN", "stop") {
                 Ok(v) => v,
                 Err(e) => {
-
                     if e.downcast_ref::<Fault>().is_some_and(|f| {
-
                         matches!(f.code.as_str(), "CLEANUP_FAILED" | "STALE_SESSION" | "NO_ACTIVE_TEST")
                     }) {
-
                         self.projects.save(&self.home, root, None)?;
                     }
 
@@ -690,7 +626,6 @@ impl Controller {
             };
 
             if value["state"] == "closed" || value["state"] == "cleanup_failed" {
-
                 self.projects.save(&self.home, root, None)?;
             }
 
@@ -698,17 +633,14 @@ impl Controller {
         }
 
         if req.op == "run" {
-
             let mut run: Run = serde_json::from_value(req.args.clone())?;
 
             run.validate()?;
 
             if run.map_paths.unwrap_or(true) {
-
                 active.project.map_arg(&mut run.program);
 
                 for arg in &mut run.args {
-
                     active.project.map_arg(arg);
                 }
             }
@@ -722,7 +654,6 @@ impl Controller {
         );
 
         if r.op == "call_tool" {
-
             r.args["measure"] = json!(true);
         }
 
@@ -738,7 +669,6 @@ impl Controller {
 
         match result {
             Ok(mut v) if r.op == "call_tool" && v["measured_request"] == r.id => {
-
                 timing.downstream_ms = v["downstream_ms"].as_u64();
 
                 Ok(v["result"].take())
@@ -747,13 +677,10 @@ impl Controller {
                 if matches!(r.op.as_str(), "run" | "call_tool")
                     && e.downcast_ref::<Fault>().is_some_and(|f| f.code == "OUTCOME_UNKNOWN") =>
             {
-
                 let inspect = Request::new("inspect", json!({"target":r.id}));
 
                 if let Ok(Ok(known)) = timeout(Duration::from_secs(5), call(channel, &inspect)).await {
-
                     if r.op == "run" && known["state"] == "completed" && known["exit_code"].is_i64() {
-
                         return Ok(
                             json!({"kind":"exit","exit_code":known["exit_code"],"duration_ms":known["duration_ms"],
                             "output_complete":false,"recovered":true}),
@@ -774,15 +701,12 @@ impl Controller {
     }
 
     pub async fn monitor(weak: Weak<Self>) {
-
         let mut workers = BTreeMap::<(String, String), tokio::task::JoinHandle<()>>::new();
 
         loop {
-
             sleep(Duration::from_secs(1)).await;
 
             let Some(state) = weak.upgrade() else {
-
                 break;
             };
 
@@ -791,7 +715,6 @@ impl Controller {
             let sessions = state.projects.active.lock().unwrap().clone();
 
             for (root, session) in sessions {
-
                 workers
                     .entry((root.clone(), session.epoch.clone()))
                     .or_insert_with(|| tokio::spawn(Self::heartbeat(weak.clone(), root, session)));
@@ -800,25 +723,20 @@ impl Controller {
     }
 
     async fn heartbeat(weak: Weak<Self>, root: String, session: Active) {
-
         let mut attempts = 0u32;
 
         loop {
-
             let Some(state) = weak.upgrade() else {
-
                 break;
             };
 
             if !state.projects.session(&root).is_some_and(|s| s.epoch == session.epoch) {
-
                 break;
             }
 
             let heartbeat = session.request("heartbeat", json!({}));
 
             let reply = timeout(Duration::from_secs(12), async {
-
                 let channel = state.session_channel(&session).await?;
 
                 call(channel, &heartbeat).await
@@ -835,13 +753,11 @@ impl Controller {
             };
 
             if ended {
-
                 let gate = state.projects.gate(&root);
 
                 let _lock = gate.lock().await;
 
                 if state.projects.session(&root).is_some_and(|s| s.epoch == session.epoch) {
-
                     let _ = state.projects.save(&state.home, &root, None);
                 }
 
@@ -849,13 +765,10 @@ impl Controller {
             }
 
             let delay = if let Ok(status) = reply {
-
                 if matches!(status["state"].as_str(), Some("ready" | "blocked")) {
-
                     state.watch_sessions();
 
                     if attempts > 0 && session.project.mapping.iter().any(|m| m.sync) {
-
                         let probe = Request {
                             root: session.project.root.to_string_lossy().into_owned(),
                             epoch: session.epoch.clone(),
@@ -865,7 +778,6 @@ impl Controller {
                         let state = state.clone();
 
                         tokio::spawn(async move {
-
                             let _ = state
                                 .project_op(&probe, mpsc::channel(1).0, CancellationToken::new())
                                 .await;
@@ -874,7 +786,6 @@ impl Controller {
                 }
 
                 if attempts > 0 {
-
                     let _ = storage::audit(&state.home, &format!("{} reconnected", session.epoch));
                 }
 
@@ -882,9 +793,7 @@ impl Controller {
 
                 Duration::from_secs(5)
             } else {
-
                 if attempts == 0 {
-
                     session.index.invalidate();
 
                     let _ = storage::audit(&state.home, &format!("{} heartbeat interrupted", session.epoch));

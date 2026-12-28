@@ -3,14 +3,12 @@ use super::*;
 #[test]
 
 fn black_image_is_not_reported_as_a_capture() {
-
     assert!(encode(1, 1, &[0, 0, 0, 255]).is_err());
 }
 
 #[test]
 
 fn bgra_channels_are_converted_and_alpha_is_ignored() {
-
     let bytes = encode(2, 1, &[5, 4, 3, 255, 9, 8, 7, 0]).unwrap();
 
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -27,9 +25,7 @@ fn bgra_channels_are_converted_and_alpha_is_ignored() {
 #[test]
 
 fn print_window_clears_stale_error_and_reports_missing_diagnostics() {
-
     unsafe {
-
         SetLastError(5);
     }
 
@@ -43,9 +39,7 @@ fn print_window_clears_stale_error_and_reports_missing_diagnostics() {
 #[test]
 
 fn print_window_preserves_error_as_a_clue_only() {
-
     let error = print_window(|| unsafe {
-
         SetLastError(5);
 
         0
@@ -53,7 +47,6 @@ fn print_window_preserves_error_as_a_clue_only() {
     .unwrap_err();
 
     unsafe {
-
         SetLastError(0);
     }
 
@@ -71,9 +64,7 @@ fn print_window_preserves_error_as_a_clue_only() {
 #[test]
 
 fn print_window_success_ignores_last_error() {
-
     print_window(|| unsafe {
-
         SetLastError(5);
 
         1
@@ -84,7 +75,6 @@ fn print_window_success_ignores_last_error() {
 #[test]
 
 fn successful_print_window_skips_graphics_capture() {
-
     let mut meta = json!({});
 
     let bytes = window_image(&mut meta, Ok(vec![1]), || panic!("不应再次捕获")).unwrap();
@@ -99,7 +89,6 @@ fn successful_print_window_skips_graphics_capture() {
 #[test]
 
 fn graphics_capture_reports_actual_frame_size_and_preserves_diagnostics() {
-
     let mut meta = json!({"width":1940,"height":1040});
 
     let bytes = window_image(&mut meta, Err(anyhow!("GetLastError=5")), || Ok((1920, 1020, vec![2]))).unwrap();
@@ -118,7 +107,6 @@ fn graphics_capture_reports_actual_frame_size_and_preserves_diagnostics() {
 #[test]
 
 fn failed_window_capture_reports_both_errors() {
-
     let mut meta = json!({});
 
     let error = window_image(&mut meta, Err(anyhow!("GetLastError=5")), || bail!("等待窗口帧超时")).unwrap_err();
@@ -135,7 +123,6 @@ fn failed_window_capture_reports_both_errors() {
 #[test]
 
 fn capture_size_limits_apply_to_both_window_backends() {
-
     assert!(check_size(6000, 4000).is_ok());
 
     assert!(check_size(6001, 4000).is_err());

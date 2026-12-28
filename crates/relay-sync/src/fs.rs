@@ -23,12 +23,10 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub fn reparse(m: &fs::Metadata) -> bool {
-
     m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 pub fn checked_name(p: &Path) -> Result<()> {
-
     ensure!(
         safe_relative(p) && p != Path::new("."),
         "不安全的相对路径 {}",
@@ -36,7 +34,6 @@ pub fn checked_name(p: &Path) -> Result<()> {
     );
 
     for component in p.iter() {
-
         let value = component.to_str().context("名称不是有效 Unicode")?;
 
         let name = value
@@ -60,7 +57,6 @@ pub fn checked_name(p: &Path) -> Result<()> {
 }
 
 pub fn check_target(path: &Path, state: &Path) -> Result<()> {
-
     ensure!(path.parent().is_some() && path.is_absolute(), "不能镜像盘根目录");
 
     for dir in [
@@ -72,9 +68,7 @@ pub fn check_target(path: &Path, state: &Path) -> Result<()> {
         "LOCALAPPDATA",
         "APPDATA",
     ] {
-
         if let Some(p) = std::env::var_os(dir) {
-
             let protected = Path::new(&p);
 
             ensure!(
@@ -84,7 +78,6 @@ pub fn check_target(path: &Path, state: &Path) -> Result<()> {
             );
 
             if matches!(dir, "SystemRoot" | "ProgramFiles" | "ProgramFiles(x86)") {
-
                 ensure!(
                     under(path, protected).is_none(),
                     "禁止镜像系统安装目录 {}",
@@ -103,7 +96,6 @@ pub fn check_target(path: &Path, state: &Path) -> Result<()> {
 }
 
 pub fn open_dir(path: &Path) -> Result<File> {
-
     let f = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -120,7 +112,6 @@ pub fn open_dir(path: &Path) -> Result<File> {
 
 // 按层持有不共享删除权的目录句柄，直到本次文件操作完成。
 pub fn pin(path: &Path, create: bool) -> Result<Vec<File>> {
-
     ensure!(path.is_absolute(), "需要绝对路径");
 
     let dirs: Vec<_> = path.ancestors().collect();
@@ -128,9 +119,7 @@ pub fn pin(path: &Path, create: bool) -> Result<Vec<File>> {
     let mut guards = Vec::new();
 
     for dir in dirs.into_iter().rev().skip(1) {
-
         if create && !dir.try_exists()? {
-
             fs::create_dir(dir).with_context(|| format!("创建目录 {}", dir.display()))?;
         }
 
@@ -141,15 +130,9 @@ pub fn pin(path: &Path, create: bool) -> Result<Vec<File>> {
 }
 
 fn information(file: &File) -> Result<BY_HANDLE_FILE_INFORMATION> {
-
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
 
-    if unsafe {
-
-        GetFileInformationByHandle(file.as_raw_handle(), &mut info)
-    } == 0
-    {
-
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
         return Err(std::io::Error::last_os_error().into());
     }
 
@@ -157,7 +140,6 @@ fn information(file: &File) -> Result<BY_HANDLE_FILE_INFORMATION> {
 }
 
 fn identity(info: &BY_HANDLE_FILE_INFORMATION) -> (u32, u64) {
-
     (
         info.dwVolumeSerialNumber,
         u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
@@ -165,17 +147,14 @@ fn identity(info: &BY_HANDLE_FILE_INFORMATION) -> (u32, u64) {
 }
 
 pub fn dir_id(dir: &File) -> Result<(u32, u64)> {
-
     Ok(identity(&information(dir)?))
 }
 
 // 无法确认 NTFS 时保留逐文件计算摘要的行为。
 pub fn ntfs(dir: &File) -> bool {
-
     let mut name = [0u16; 32];
 
     let ok = unsafe {
-
         GetVolumeInformationByHandleW(
             dir.as_raw_handle(),
             std::ptr::null_mut(),
@@ -202,7 +181,6 @@ pub struct Stamp {
 }
 
 pub fn probe(path: &Path, indexed: bool) -> Result<(File, u64, Option<Stamp>)> {
-
     let file = open_file(path)?;
 
     let info = information(&file)?;
@@ -222,7 +200,6 @@ pub fn probe(path: &Path, indexed: bool) -> Result<(File, u64, Option<Stamp>)> {
     let known = indexed
         && file_id.1 != 0
         && unsafe {
-
             GetFileInformationByHandleEx(
                 file.as_raw_handle(),
                 FileBasicInfo,
@@ -243,11 +220,9 @@ pub fn probe(path: &Path, indexed: bool) -> Result<(File, u64, Option<Stamp>)> {
 }
 
 pub fn present(path: &Path) -> Result<bool> {
-
     let dirs: Vec<_> = path.ancestors().collect();
 
     for dir in dirs.into_iter().rev().skip(1) {
-
         match fs::symlink_metadata(dir) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e.into()),
@@ -259,7 +234,6 @@ pub fn present(path: &Path) -> Result<bool> {
 }
 
 fn open_file(path: &Path) -> Result<File> {
-
     OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
@@ -269,7 +243,6 @@ fn open_file(path: &Path) -> Result<File> {
 }
 
 pub fn plain_file(path: &Path) -> Result<File> {
-
     let file = open_file(path)?;
 
     let meta = file.metadata()?;
@@ -280,7 +253,6 @@ pub fn plain_file(path: &Path) -> Result<File> {
 }
 
 pub fn read_source(root: &Path, relative: &Path) -> Result<File> {
-
     checked_name(relative)?;
 
     let path = root.join(relative);
@@ -291,7 +263,6 @@ pub fn read_source(root: &Path, relative: &Path) -> Result<File> {
 }
 
 pub fn file_hash(mut file: File) -> Result<String> {
-
     Ok(blake3::Hasher::new()
         .update_reader(&mut file)?
         .finalize()

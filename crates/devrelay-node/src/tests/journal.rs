@@ -3,7 +3,6 @@ use super::*;
 #[test]
 
 fn request_claims_are_durable_and_peer_scoped() {
-
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.tmp")
         .join(relay_core::new_id());
@@ -13,7 +12,6 @@ fn request_claims_are_durable_and_peer_scoped() {
     let mut req = Request::new("run", json!({"program":"hostname"}));
 
     {
-
         let journal = Journal::open(&dir).unwrap();
 
         journal.claim("node1", &req).unwrap();
@@ -26,7 +24,6 @@ fn request_claims_are_durable_and_peer_scoped() {
     }
 
     {
-
         let journal = Journal::open(&dir).unwrap();
 
         assert!(journal.claim("node1", &req).is_err());

@@ -27,7 +27,6 @@ pub struct Node {
 
 impl Default for Node {
     fn default() -> Self {
-
         Self {
             port:      43170,
             discovery: true,
@@ -51,11 +50,9 @@ pub struct Server {
 
 impl Config {
     pub fn load(home: &Path) -> Result<Self> {
-
         let file = home.join("config.toml");
 
         if !file.try_exists()? {
-
             let cfg = Self {
                 version: 1,
                 node:    Node::default(),
@@ -73,13 +70,11 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<()> {
-
         ensure!(self.version == 1 && self.node.port != 0, "需要 version=1 和有效端口");
 
         let mut names = HashSet::new();
 
         for s in &self.mcp {
-
             ensure!(!s.name.is_empty() && names.insert(s.name.as_str()), "服务名为空或重复");
 
             ensure!(
@@ -95,7 +90,6 @@ impl Config {
                     s.name
                 ),
                 "streamable_http" | "sse" => {
-
                     let url = reqwest::Url::parse(s.url.as_deref().unwrap_or_default())?;
 
                     ensure!(
@@ -113,7 +107,6 @@ impl Config {
     }
 
     pub fn save(&self, home: &Path) -> Result<()> {
-
         self.validate()?;
 
         let text = toml::to_string_pretty(self)?.replace('\n', "\r\n");

@@ -17,9 +17,7 @@ const MAX_WAITS: u32 = 120;
 
 // 仅接受当前工具给出的 wait。服务器、项目、会话和外层选项均由原请求指定。
 fn advance(request: &mut Request, result: &Value) -> bool {
-
     if result["isError"] == true {
-
         return false;
     }
 
@@ -29,16 +27,13 @@ fn advance(request: &mut Request, result: &Value) -> bool {
         && let Some([item]) = result["content"].as_array().map(Vec::as_slice)
         && item["type"] == "text"
     {
-
         body = &item["text"];
     }
 
     let parsed;
 
     if let Some(text) = body.as_str() {
-
         let Ok(json) = serde_json::from_str::<Value>(text) else {
-
             return false;
         };
 
@@ -63,7 +58,6 @@ fn advance(request: &mut Request, result: &Value) -> bool {
         || !next["server"].is_null() && next["server"] != request.args["server"]
         || next["arguments"]["action"] != "wait"
     {
-
         return false;
     }
 
@@ -80,9 +74,7 @@ pub async fn call(
     output: mpsc::Sender<Frame>,
     cancel: CancellationToken,
 ) -> Result<Value> {
-
     if req.args["wait"] != true {
-
         ensure!(req.args.get("timeout_s").is_none(), "timeout_s 仅用于 wait=true 的等待");
 
         return controller.project_op(req, output, cancel).await;
@@ -118,19 +110,15 @@ pub async fn call(
     let mut attempts = 0;
 
     let reason = loop {
-
         if !advance(&mut request, &result) {
-
             return Ok(result);
         }
 
         if attempts == MAX_WAITS {
-
             break "limit";
         }
 
         if attempts > 0 {
-
             tokio::select! {
                 _ = cancel.cancelled() => return Err(Fault::new("CANCELLED","mcp.wait","已取消等待").into()),
                 _ = sleep(Duration::from_millis(150)) => {},
@@ -138,7 +126,6 @@ pub async fn call(
         }
 
         if Instant::now() >= deadline {
-
             break "timeout";
         }
 
@@ -153,7 +140,6 @@ pub async fn call(
         match timeout_at(deadline, &mut poll).await {
             Ok(reply) => result = reply?,
             Err(_) => {
-
                 step.cancel();
 
                 // 让已有的取消路径把这次 wait 的请求号传给执行端。

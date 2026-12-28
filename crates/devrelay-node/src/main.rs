@@ -52,16 +52,13 @@ struct Options {
 #[tokio::main(worker_threads = 4)]
 
 async fn main() -> Result<()> {
-
     if std::env::args_os()
         .skip(1)
         .any(|s| s == "--console" || s == "--help" || s == "--version")
     {
-
         use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 
         unsafe {
-
             AttachConsole(ATTACH_PARENT_PROCESS);
         }
     }
@@ -73,7 +70,6 @@ async fn main() -> Result<()> {
     let result = run(opts).await;
 
     if !console && let Err(e) = &result {
-
         tray::report_error(&format!("{e:#}"));
     }
 
@@ -81,17 +77,14 @@ async fn main() -> Result<()> {
 }
 
 async fn run(opts: Options) -> Result<()> {
-
     transport::init();
 
     let home = home(true)?;
 
     if let Some(id) = opts.apply_update.as_deref() {
-
         let result = update::apply(&home, id, opts.recover).await;
 
         if let Err(e) = &result {
-
             let _ = storage::audit(&home, &format!("update error {e:#}"));
         }
 
@@ -103,10 +96,8 @@ async fn run(opts: Options) -> Result<()> {
     let pending = update::pending(&home)?;
 
     if let Some(id) = opts.activation.as_deref() {
-
         anyhow::ensure!(pending.as_deref() == Some(id), "更新标识已失效");
     } else if let Some(id) = pending.as_deref() {
-
         let guard = storage::lock(&home.join("update.lock")).context("正在更新，请稍后再试")?;
 
         drop(guard);
@@ -137,21 +128,17 @@ async fn run(opts: Options) -> Result<()> {
     });
 
     let _announce = if config.node.discovery && !opts.no_discovery && !address.ip().is_loopback() {
-
         discovery::announce(address.port(), &node.id)
             .map_err(|e| node.log(&format!("discovery: {e}")))
             .ok()
     } else {
-
         None
     };
 
     if opts.console {
-
         println!("DevRelayNode {} {address} {}", relay_core::VERSION, node.id);
 
         if opts.pair {
-
             println!("PAIR {}", node.access.lock().unwrap().open()?);
         }
     }
@@ -161,20 +148,17 @@ async fn run(opts: Options) -> Result<()> {
     let gate = node.clone();
 
     let incoming = transport::incoming(listener, identity, move |id| {
-
         id == gate.id || gate.access.lock().unwrap().allowed(id)
     });
 
     node.log(&format!("listen {address}"));
 
     let tray = if !opts.console {
-
         let service = node.clone();
 
         let runtime = tokio::runtime::Handle::current();
 
         Some(std::thread::Builder::new().name("tray".into()).spawn(move || {
-
             let result = tray::run(&service, address, runtime);
 
             service.shutdown.cancel();
@@ -182,7 +166,6 @@ async fn run(opts: Options) -> Result<()> {
             result
         })?)
     } else {
-
         None
     };
 
@@ -199,15 +182,12 @@ async fn run(opts: Options) -> Result<()> {
     node.shutdown.cancel();
 
     for session in node.sessions().into_iter().filter(|s| s.active()) {
-
         if let Err(e) = session.end(&node, "shutdown").await {
-
             node.log(&format!("{} shutdown: {e}", session.epoch));
         }
     }
 
     if let Some(thread) = tray {
-
         thread.join().map_err(|_| anyhow::anyhow!("托盘线程异常退出"))??;
     }
 

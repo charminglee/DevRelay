@@ -3,7 +3,6 @@ use super::*;
 #[test]
 
 fn command_line_roundtrip_and_validation() {
-
     let exe = Path::new(r"C:\Program Files\MCStudio\mcdk_stdio_bridge.exe");
 
     let args = vec!["--mode".to_owned(), "fast test".to_owned(), r#"a"b"#.to_owned()];
@@ -26,7 +25,6 @@ fn command_line_roundtrip_and_validation() {
 #[tokio::test]
 
 async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
-
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 
     let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -36,7 +34,6 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
     std::fs::create_dir_all(&home).unwrap();
 
     {
-
         let node = Arc::new(Node::new(home.clone(), relay_core::new_id()).unwrap());
 
         let mut panel = Panel {
@@ -62,7 +59,6 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
         assert!(!panel.view.visible());
 
         unsafe {
-
             let mut win_rc = windows_sys::Win32::Foundation::RECT::default();
 
             assert_ne!(
@@ -178,15 +174,11 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
         assert!(panel.draft.is_none());
 
         for field in [controls::InputField::McpName, controls::InputField::McpTarget] {
-
             panel.handle_hit(Hit::EditMcp(1)).unwrap();
 
             panel.handle_hit(Hit::FocusInput(field)).unwrap();
 
-            let focused = unsafe {
-
-                GetFocus()
-            };
+            let focused = unsafe { GetFocus() };
 
             assert!(!focused.is_null() && focused != panel.view.hwnd());
 
@@ -200,13 +192,7 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
 
             assert!(panel.draft.is_none());
 
-            assert_ne!(
-                unsafe {
-
-                    GetFocus()
-                },
-                focused
-            );
+            assert_ne!(unsafe { GetFocus() }, focused);
 
             assert_eq!(Config::load(&home).unwrap().mcp, saved.mcp);
 
@@ -254,7 +240,6 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
         assert!(!panel.view.visible());
 
         unsafe {
-
             let mut win_rc = windows_sys::Win32::Foundation::RECT::default();
 
             assert_ne!(
@@ -292,11 +277,9 @@ async fn hidden_flyout_visual_mcp_cards_and_settings_roundtrip() {
         panel.view.set_status(Status::Idle);
 
         unsafe {
-
             let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
 
             let icons = [1usize, 2, 3].map(|id| {
-
                 let handle = windows_sys::Win32::UI::WindowsAndMessaging::LoadImageW(
                     module,
                     std::ptr::without_provenance(id),

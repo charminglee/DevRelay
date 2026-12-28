@@ -8,7 +8,6 @@ use windows_sys::Win32::System::Registry::*;
 use crate::wide;
 
 pub fn set(enabled: bool) -> Result<()> {
-
     let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
 
     let name = wide("DevRelayNode");
@@ -18,7 +17,6 @@ pub fn set(enabled: bool) -> Result<()> {
     let mut entry = null_mut();
 
     let result = unsafe {
-
         RegCreateKeyExW(
             HKEY_CURRENT_USER,
             key.as_ptr(),
@@ -35,9 +33,7 @@ pub fn set(enabled: bool) -> Result<()> {
     ensure!(result == ERROR_SUCCESS, io::Error::from_raw_os_error(result as i32));
 
     let code = unsafe {
-
         let result = if enabled {
-
             RegSetValueExW(
                 entry,
                 name.as_ptr(),
@@ -47,7 +43,6 @@ pub fn set(enabled: bool) -> Result<()> {
                 (command.len() * 2) as u32,
             )
         } else {
-
             RegDeleteValueW(entry, name.as_ptr())
         };
 

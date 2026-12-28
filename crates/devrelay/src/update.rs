@@ -15,9 +15,7 @@ use zip::ZipArchive;
 use crate::controller::Controller;
 
 fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
-
     let (manifest, bytes): (Manifest, _) = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
-
         let mut archive = ZipArchive::new(File::open(path)?)?;
 
         let metadata = read_limited(archive.by_name(MANIFEST)?, 65536)?;
@@ -26,28 +24,21 @@ fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
 
         (serde_json::from_slice(&metadata)?, data)
     } else {
-
         let dir = if path.is_dir() {
-
             path
         } else {
-
             path.parent().context("缺少包路径")?
         };
 
         let manifest = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-
             path.to_owned()
         } else {
-
             dir.join(MANIFEST)
         };
 
         let exe = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
-
             path.to_owned()
         } else {
-
             ensure!(
                 path == dir || manifest == path,
                 "请指定发行目录、ZIP、执行端程序或更新清单"
@@ -63,10 +54,8 @@ fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
 
         // 显式指定或随程序提供的旧版清单仍须通过校验。
         let manifest = if manifest == path || manifest.try_exists()? {
-
             serde_json::from_slice(&read_limited(File::open(&manifest)?, 65536)?)?
         } else {
-
             Manifest::from_executable(&bytes)?
         };
 
@@ -80,7 +69,6 @@ fn package(path: &Path) -> Result<(Manifest, Vec<u8>)> {
 
 impl Controller {
     pub async fn update(&self, req: &Request, cancel: CancellationToken) -> Result<Value> {
-
         let (name, device) = self.device(&req.device)?;
 
         let path = std::path::PathBuf::from(req.arg("package")?);
@@ -105,7 +93,6 @@ impl Controller {
             .as_str()
             .is_some_and(|s| s.eq_ignore_ascii_case(&manifest.sha256))
         {
-
             return Ok(json!({"state":"unchanged","version":info["version"],"sha256":info["sha256"]}));
         }
 
@@ -120,7 +107,6 @@ impl Controller {
         ensure!(ready["state"] == "receiving", "执行端未进入更新模式");
 
         for chunk in bytes.chunks(CHUNK) {
-
             tokio::select! {
                 _=cancel.cancelled()=>return Err(Fault::new("CANCELLED","update.upload","更新上传已取消").into()),
                 sent=timeout(Duration::from_secs(20),link.send.send(Frame::bytes("chunk",chunk.to_vec())))=>sent??,
@@ -144,7 +130,6 @@ impl Controller {
         if let Ok(Err(e)) = result
             && e.downcast_ref::<Fault>().is_some()
         {
-
             return Err(e);
         }
 
@@ -153,31 +138,26 @@ impl Controller {
         let until = Instant::now() + Duration::from_secs(80);
 
         while Instant::now() < until {
-
             sleep(Duration::from_millis(750)).await;
 
             let reconnect = async {
-
                 let ch = self.channel(&name, &device).await?;
 
                 call(ch, &Request::new("update_status", json!({}))).await
             };
 
             let Ok(Ok(info)) = timeout(Duration::from_secs(9), reconnect).await else {
-
                 continue;
             };
 
             let status = &info["last_update"];
 
             if status["id"] != request.id {
-
                 continue;
             }
 
             match status["state"].as_str() {
                 Some("succeeded") => {
-
                     ensure!(
                         info["version"] == manifest.version
                             && info["sha256"]
@@ -189,7 +169,6 @@ impl Controller {
                     return Ok(status.clone());
                 },
                 Some("rolled_back" | "rollback_failed" | "failed") => {
-
                     let mut fault = Fault::new(
                         "UPDATE_FAILED",
                         "update.restart",

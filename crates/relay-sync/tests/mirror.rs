@@ -19,14 +19,12 @@ struct TestDir {
 
 impl Drop for TestDir {
     fn drop(&mut self) {
-
         fs::remove_dir_all(&self.root).unwrap();
     }
 }
 
 impl TestDir {
     fn new() -> Self {
-
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -76,7 +74,6 @@ exclude=["**/__pycache__/"]
     }
 
     fn mirror(&self) -> anyhow::Result<Plans> {
-
         let manifest = source(&self.project)?;
 
         let plans = plan(&self.project, &manifest, &self.state)?;
@@ -84,7 +81,6 @@ exclude=["**/__pycache__/"]
         let mut stage = Stage::new(self.project.clone(), plans.clone())?;
 
         for entry in &plans["test"].send {
-
             stage.file("test")?.write_all(&fs::read(self.src.join(&entry.path))?)?;
         }
 
@@ -97,7 +93,6 @@ exclude=["**/__pycache__/"]
 #[test]
 
 fn incremental_and_type_swap() {
-
     let t = TestDir::new();
 
     fs::create_dir_all(t.src.join("空 目录/sub")).unwrap();
@@ -144,7 +139,6 @@ fn incremental_and_type_swap() {
 #[test]
 
 fn excluded_and_gitignored_remote_files_survive() {
-
     let t = TestDir::new();
 
     fs::create_dir_all(t.dst.join("child/.idea")).unwrap();
@@ -152,7 +146,6 @@ fn excluded_and_gitignored_remote_files_survive() {
     fs::create_dir_all(t.dst.join("git")).unwrap();
 
     for file in ["child/.idea/work.xml", "child/old.log", "git/ignored.ini", "remove.txt"] {
-
         fs::write(t.dst.join(file), "keep").unwrap();
     }
 
@@ -167,7 +160,6 @@ fn excluded_and_gitignored_remote_files_survive() {
     assert!(!t.dst.join("drop.log").exists());
 
     for file in ["child/.idea/work.xml", "child/old.log", "git/ignored.ini"] {
-
         assert_eq!(fs::read_to_string(t.dst.join(file)).unwrap(), "keep");
     }
 }
@@ -175,7 +167,6 @@ fn excluded_and_gitignored_remote_files_survive() {
 #[test]
 
 fn invalid_or_changed_source_never_clears_target() {
-
     let t = TestDir::new();
 
     fs::write(t.src.join("p"), "new").unwrap();
@@ -210,7 +201,6 @@ fn invalid_or_changed_source_never_clears_target() {
 #[test]
 
 fn junctions_protect_both_directions() {
-
     let t = TestDir::new();
 
     let outside = t.root.join("external");
@@ -222,7 +212,6 @@ fn junctions_protect_both_directions() {
     fs::create_dir(&t.dst).unwrap();
 
     let junction = |link: &Path| {
-
         let ok=Command::new("pwsh").args(["-NonInteractive","-NoProfile","-Command",
             "New-Item -ItemType Junction -Path $env:LINK_PATH -Target $env:LINK_TARGET -ErrorAction Stop | Out-Null"])
             .env("LINK_PATH",link).env("LINK_TARGET",&outside).status().unwrap();
@@ -254,7 +243,6 @@ fn junctions_protect_both_directions() {
 #[test]
 
 fn changing_destination_during_transfer_stops_commit() {
-
     let t = TestDir::new();
 
     fs::create_dir(&t.dst).unwrap();
@@ -279,9 +267,7 @@ fn changing_destination_during_transfer_stops_commit() {
 #[test]
 
 fn replaced_root_or_new_contents_block_delete() {
-
     for swap in [true, false] {
-
         let t = TestDir::new();
 
         fs::create_dir(&t.dst).unwrap();
@@ -295,7 +281,6 @@ fn replaced_root_or_new_contents_block_delete() {
         let stage = Stage::new(t.project.clone(), plans).unwrap();
 
         if swap {
-
             fs::rename(&t.dst, t.root.join("original")).unwrap();
 
             fs::create_dir(&t.dst).unwrap();
@@ -312,7 +297,6 @@ fn replaced_root_or_new_contents_block_delete() {
 #[test]
 
 fn renamed_ignored_directory_keeps_target_data() {
-
     let t = TestDir::new();
 
     fs::create_dir_all(t.src.join("Build")).unwrap();
@@ -331,7 +315,6 @@ fn renamed_ignored_directory_keeps_target_data() {
 #[test]
 
 fn warm_index_detects_same_length_edits_with_restored_write_time() {
-
     let t = TestDir::new();
 
     let path = t.src.join("card.lua");
@@ -387,11 +370,9 @@ fn warm_index_detects_same_length_edits_with_restored_write_time() {
 #[test]
 
 fn indexed_destination_reports_and_repairs_unexpected_changes() {
-
     let t = TestDir::new();
 
     for name in ["stable", "missing", "modified"] {
-
         fs::write(t.src.join(name), b"123").unwrap();
     }
 
@@ -436,7 +417,6 @@ fn indexed_destination_reports_and_repairs_unexpected_changes() {
     let mut stage = Stage::new(t.project.clone(), delta).unwrap();
 
     for _ in 0..2 {
-
         stage.file("test").unwrap().write_all(b"123").unwrap();
     }
 
@@ -454,7 +434,6 @@ fn indexed_destination_reports_and_repairs_unexpected_changes() {
 #[test]
 
 fn confirmed_batch_only_covers_calls_already_queued_before_the_scan() {
-
     let t = TestDir::new();
 
     let index = Index::default();
@@ -513,7 +492,6 @@ fn confirmed_batch_only_covers_calls_already_queued_before_the_scan() {
 #[test]
 
 fn cached_manifest_is_session_local_and_does_not_mask_target_drift() {
-
     let t = TestDir::new();
 
     fs::write(t.src.join("entry.lua"), "111").unwrap();
@@ -566,7 +544,6 @@ fn cached_manifest_is_session_local_and_does_not_mask_target_drift() {
 #[test]
 
 fn dirty_paths_evict_files_and_subtrees_without_matching_sibling_prefixes() {
-
     let t = TestDir::new();
 
     fs::create_dir_all(t.src.join("ui/sub")).unwrap();
@@ -574,7 +551,6 @@ fn dirty_paths_evict_files_and_subtrees_without_matching_sibling_prefixes() {
     fs::create_dir_all(t.src.join("uikit")).unwrap();
 
     for name in ["a.lua", "ui/b.lua", "ui/sub/c.lua", "uikit/d.lua"] {
-
         fs::write(t.src.join(name), b"123").unwrap();
     }
 

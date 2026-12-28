@@ -3,11 +3,9 @@ use super::*;
 #[test]
 
 fn session_totals_are_distinct_from_rolling_latency() {
-
     let metrics = Statistics::default();
 
     for t in 1..=1030 {
-
         let mut sample = Timing {
             total_ms: t,
             operation: "run".into(),
@@ -18,7 +16,6 @@ fn session_totals_are_distinct_from_rolling_latency() {
         sample.synced(&json!({"bytes":8,"files":1,"private":"ignore"}));
 
         if t == 42 {
-
             sample.error = Some("BUSY".into());
         }
 
@@ -68,7 +65,6 @@ fn session_totals_are_distinct_from_rolling_latency() {
 #[test]
 
 fn stats_omit_command_arguments_and_tool_output() {
-
     let req = Request::new(
         "call_tool",
         json!({"server":"fixture","tool":"probe","arguments":{"message":"private"}}),
@@ -84,7 +80,6 @@ fn stats_omit_command_arguments_and_tool_output() {
 #[test]
 
 fn sync_failure_reports_stage_without_error_text() {
-
     let result = Err(Fault::new("SYNC_BLOCKED", "sync.scan", "private").into());
 
     let sample = Timing::default().finish(&Request::new("run", json!({})), Instant::now(), &result);

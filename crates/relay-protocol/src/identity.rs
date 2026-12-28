@@ -24,7 +24,6 @@ pub struct Identity {
 }
 
 pub fn fingerprint(cert: &[u8]) -> String {
-
     digest(&SHA256, cert)
         .as_ref()
         .iter()
@@ -34,11 +33,9 @@ pub fn fingerprint(cert: &[u8]) -> String {
 
 impl Identity {
     pub fn load(home: &Path) -> Result<Arc<Self>> {
-
         let file = home.join("identity.bin");
 
         if !file.try_exists()? {
-
             let pair = rcgen::generate_simple_self_signed(["devrelay.local".to_owned()])?;
 
             let data = KeyData {
@@ -62,12 +59,10 @@ impl Identity {
     }
 
     pub fn id(&self) -> String {
-
         fingerprint(&self.cert)
     }
 
     pub fn private_key(&self) -> PrivateKeyDer<'static> {
-
         PrivatePkcs8KeyDer::from(self.key.clone()).into()
     }
 }

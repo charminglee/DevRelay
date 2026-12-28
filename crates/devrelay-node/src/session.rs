@@ -31,7 +31,6 @@ pub enum Phase {
 
 impl Phase {
     fn name(self) -> &'static str {
-
         match self {
             Self::Preparing => "preparing",
             Self::Ready => "ready",
@@ -43,7 +42,6 @@ impl Phase {
     }
 
     fn ended(self) -> bool {
-
         matches!(self, Self::Closed | Self::CleanupFailed)
     }
 }
@@ -84,36 +82,30 @@ pub struct Action<'a> {
 
 impl Drop for Action<'_> {
     fn drop(&mut self) {
-
         let mut state = self.session.state.lock().unwrap();
 
         state.calls.remove(&self.id);
 
         if self.activity {
-
             state.active = Instant::now();
         }
 
         if state.calls.is_empty() {
-
             self.session.drained.notify_one();
         }
     }
 }
 
 fn absent() -> Fault {
-
     Fault::new("NO_ACTIVE_TEST", "session", "项目尚未启动或已结束")
 }
 
 fn stale() -> Fault {
-
     Fault::new("STALE_SESSION", "session", "会话代次已过期，请核对项目状态")
 }
 
 impl Session {
     fn create(peer: &str, root: &str, project: Project) -> Self {
-
         let now = Instant::now();
 
         Self {
@@ -141,12 +133,10 @@ impl Session {
     }
 
     pub fn active(&self) -> bool {
-
         !self.state.lock().unwrap().phase.ended()
     }
 
     pub fn status(&self) -> Value {
-
         let s = self.state.lock().unwrap();
 
         json!({"epoch":self.epoch,"state":s.phase.name(),"batch":s.batch,"root":self.project.root,
@@ -155,24 +145,19 @@ impl Session {
     }
 
     pub fn synced(&self, success: bool, changed: bool) -> u64 {
-
         let mut s = self.state.lock().unwrap();
 
         if success {
-
             if changed || s.batch == 0 {
-
                 s.batch += 1;
 
                 s.active = Instant::now();
             }
 
             if s.phase == Phase::Blocked {
-
                 s.phase = Phase::Ready;
             }
         } else if s.phase == Phase::Ready {
-
             s.phase = Phase::Blocked;
         }
 
@@ -180,13 +165,11 @@ impl Session {
     }
 
     fn pulse(&self) {
-
         let mut s = self.state.lock().unwrap();
 
         s.heartbeat = Instant::now();
 
         if let Some(from) = s.lost.take() {
-
             self.index.invalidate();
 
             let gap = from.elapsed();
@@ -196,18 +179,15 @@ impl Session {
     }
 
     pub fn expiry(&self, now: Instant) -> Option<&'static str> {
-
         let mut s = self.state.lock().unwrap();
 
         if s.phase.ended() || s.phase == Phase::Stopping {
-
             return None;
         }
 
         let test = &self.project.test;
 
         if now.duration_since(s.heartbeat) >= Duration::from_secs(15) {
-
             let lost = s.lost.get_or_insert(now);
 
             return match test.disconnect_policy {
@@ -224,13 +204,11 @@ impl Session {
     }
 
     pub fn enter(&self, r: &Request, needs_ready: bool, activity: bool) -> Result<Action<'_>> {
-
         let mut s = self.state.lock().unwrap();
 
         ensure!(!s.phase.ended() && s.phase != Phase::Stopping, absent());
 
         if needs_ready {
-
             ensure!(
                 s.phase == Phase::Ready && s.batch >= r.batch,
                 Fault::new("SYNC_BLOCKED", "session", "项目未就绪或同步批次尚未提交")
@@ -252,13 +230,11 @@ impl Session {
     }
 
     pub fn cancel(&self, id: &str) -> Value {
-
         let s = self.state.lock().unwrap();
 
         let pending = s.calls.get(id);
 
         if let Some(c) = pending {
-
             c.cancel();
         }
 
@@ -266,17 +242,14 @@ impl Session {
     }
 
     async fn ready(&self, node: &Node, r: &Request) -> Result<Value> {
-
         let _lock = self.gate.lock().await;
 
         let action = self.enter(r, false, true)?;
 
         {
-
             let mut s = self.state.lock().unwrap();
 
             if s.phase == Phase::Ready {
-
                 drop(s);
 
                 return Ok(self.status());
@@ -292,12 +265,10 @@ impl Session {
             let hooks = &self.project.hooks;
 
             if let Some(script) = &hooks.before_test {
-
                 ensure!(script.is_file(), "找不到启动脚本 {}", script.display());
             }
 
             if let Some(script) = &hooks.after_test {
-
                 s.cleanup = Some(fingerprint(
                     &std::fs::read(script).with_context(|| format!("无法读取清理脚本 {}", script.display()))?,
                 ));
@@ -314,7 +285,6 @@ impl Session {
         .await?;
 
         {
-
             let mut s = self.state.lock().unwrap();
 
             ensure!(s.phase == Phase::Preparing, absent());
@@ -330,13 +300,11 @@ impl Session {
     }
 
     async fn cleanup(&self) -> Result<()> {
-
         let path = &self.project.hooks.after_test;
 
         let expected = self.state.lock().unwrap().cleanup.clone();
 
         if let (Some(script), Some(expected)) = (path, expected) {
-
             ensure!(
                 fingerprint(&std::fs::read(script)?) == expected,
                 "清理脚本已变更，请手动核对"
@@ -349,11 +317,9 @@ impl Session {
     }
 
     fn begin_stop(&self, reason: &str, if_idle: bool) -> Result<bool> {
-
         let mut s = self.state.lock().unwrap();
 
         if s.phase.ended() || s.phase == Phase::Stopping {
-
             return Ok(false);
         }
 
@@ -368,7 +334,6 @@ impl Session {
         s.reason = reason.to_owned();
 
         for token in s.calls.values() {
-
             token.cancel();
         }
 
@@ -376,21 +341,17 @@ impl Session {
     }
 
     pub async fn end(&self, node: &Node, reason: &str) -> Result<Value> {
-
         self.stop(node, reason, false).await
     }
 
     async fn stop(&self, node: &Node, reason: &str, if_idle: bool) -> Result<Value> {
-
         let _ending = self.ending.lock().await;
 
         if !self.begin_stop(reason, if_idle)? {
-
             return Ok(self.status());
         }
 
         while !self.state.lock().unwrap().calls.is_empty() {
-
             self.drained.notified().await;
         }
 
@@ -403,10 +364,8 @@ impl Session {
         let cleanup = self.cleanup().await;
 
         let phase = if cleanup.is_ok() {
-
             Phase::Closed
         } else {
-
             Phase::CleanupFailed
         };
 
@@ -417,7 +376,6 @@ impl Session {
         node.log(&format!("{} {} {reason}", self.epoch, phase.name()));
 
         if let Err(e) = cleanup {
-
             return Err(Fault::new("CLEANUP_FAILED", "after_test", format!("{e:#}")).into());
         }
 
@@ -427,12 +385,10 @@ impl Session {
 
 impl Node {
     pub fn sessions(&self) -> Vec<Arc<Session>> {
-
         self.sessions.lock().unwrap().values().cloned().collect()
     }
 
     pub fn begin(&self, peer: &str, r: &Request) -> Result<Value> {
-
         let project: Project = serde_json::from_value(r.args.clone())?;
 
         ensure!(relay_core::config::key(&project.root) == r.root, "项目根与请求不一致");
@@ -442,7 +398,6 @@ impl Node {
         let key = (peer.to_owned(), r.root.clone());
 
         if let Some(existing) = sessions.get(&key).filter(|s| s.active()) {
-
             ensure!(
                 existing.project.digest()? == project.digest()?,
                 Fault::new("BUSY", "begin", "项目正在使用另一份配置")
@@ -473,7 +428,6 @@ impl Node {
     }
 
     pub fn lookup(&self, peer: &str, r: &Request) -> Result<Arc<Session>> {
-
         let session = self
             .sessions
             .lock()
@@ -490,14 +444,12 @@ impl Node {
     }
 
     pub async fn session_op(&self, peer: &str, r: &Request, tx: &relay_protocol::Output) -> Result<Value> {
-
         let session = self.lookup(peer, r)?;
 
         match r.op.as_str() {
             "list_tools" | "call_tool" | "describe_tool" => session.downstream(self, r).await,
             "read_file" | "read_image" | "list_directory" | "search_files" | "search_content" | "file_info"
             | "tail_file" | "read_changes" | "wait_for_content" | "batch_read" => {
-
                 let action = session.enter(r, false, true)?;
 
                 let project = session.project.clone();
@@ -509,21 +461,17 @@ impl Node {
                 tokio::task::spawn_blocking(move || crate::files::inspect(&project, &request, &cancel)).await?
             },
             "list_windows" | "get_window_info" | "capture_window" | "capture_screen" => {
-
                 let _action = session.enter(r, false, true)?;
 
                 let request = r.clone();
 
                 tokio::task::spawn_blocking(move || {
-
                     use relay_core::error::Stage;
                     use relay_windows::desktop;
 
                     let operation = || -> Result<Value> {
-
                         match request.op.as_str() {
                             "list_windows" => {
-
                                 let (items, displays) = desktop::list()?;
 
                                 let mut page = crate::page::paginate(&request, items)?;
@@ -543,7 +491,6 @@ impl Node {
                 .await?
                 .inspect(|result| {
                     if let Some(error) = result["structuredContent"]["gdi_error"].as_str() {
-
                         self.log(&format!(
                             "{} capture_window {error}，Windows Graphics Capture 成功",
                             r.id
@@ -552,7 +499,6 @@ impl Node {
                 })
                 .inspect_err(|error| {
                     if r.op == "capture_window" {
-
                         self.log(&format!("{} capture_window {error}", r.id));
                     }
                 })
@@ -561,14 +507,11 @@ impl Node {
             "ready" => session.ready(self, r).await,
             "stop" => session.end(self, "stop").await,
             "stop_if" => {
-
                 let idle = r.args["if_idle"] == true;
 
                 if let Some(expected) = r.args.get("if_epoch").filter(|v| !v.is_null()) {
-
                     ensure!(expected.as_str() == Some(session.epoch.as_str()), stale());
                 } else {
-
                     ensure!(idle, "缺少结束条件");
                 }
 
@@ -576,7 +519,6 @@ impl Node {
             },
             "cancel" => Ok(session.cancel(r.arg("target")?)),
             "run" => {
-
                 let lock = session.gate.lock().await;
 
                 let action = session.enter(r, true, true)?;
@@ -592,21 +534,15 @@ impl Node {
     }
 
     pub async fn reap(self: Arc<Self>) {
-
         loop {
-
             tokio::time::sleep(Duration::from_secs(1)).await;
 
             for s in self.sessions() {
-
                 if let Some(reason) = s.expiry(Instant::now()) {
-
                     let node = self.clone();
 
                     tokio::spawn(async move {
-
                         if let Err(e) = s.end(&node, reason).await {
-
                             node.log(&format!("{} cleanup failed: {e}", s.epoch));
                         }
                     });

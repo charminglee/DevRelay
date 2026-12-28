@@ -14,7 +14,6 @@ pub struct Announcement {
 
 impl Drop for Announcement {
     fn drop(&mut self) {
-
         let _ = self.daemon.unregister(&self.name);
 
         let _ = self.daemon.shutdown();
@@ -22,7 +21,6 @@ impl Drop for Announcement {
 }
 
 pub fn announce(port: u16, id: &str) -> Result<Announcement> {
-
     let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "DevRelayNode".into());
 
     let name = format!("devrelay-{}", &id[..16]);
@@ -56,7 +54,6 @@ pub struct Candidate {
 }
 
 pub async fn browse(wait: Duration) -> Result<Vec<Candidate>> {
-
     let daemon = ServiceDaemon::new()?;
 
     let rx = daemon.browse(SERVICE)?;
@@ -64,18 +61,13 @@ pub async fn browse(wait: Duration) -> Result<Vec<Candidate>> {
     let mut found = BTreeMap::new();
 
     let _ = tokio::time::timeout(wait, async {
-
         while let Ok(event) = rx.recv_async().await {
-
             if let ServiceEvent::ServiceResolved(info) = event {
-
                 let Some(id) = info.get_property_val_str("id") else {
-
                     continue;
                 };
 
                 if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
-
                     continue;
                 }
 
@@ -87,7 +79,6 @@ pub async fn browse(wait: Duration) -> Result<Vec<Candidate>> {
                 });
 
                 for addr in info.get_addresses_v4() {
-
                     device.addresses.push(format!("{addr}:{}", info.get_port()));
                 }
 

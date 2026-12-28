@@ -78,7 +78,6 @@ pub enum Status {
 
 impl Status {
     const fn index(self) -> usize {
-
         match self {
             Self::Idle => 0,
             Self::Active => 1,
@@ -189,9 +188,7 @@ pub struct ViewModel<'a> {
 }
 
 pub fn report_error(message: &str) {
-
     unsafe {
-
         MessageBoxW(
             null_mut(),
             wide(message).as_ptr(),
@@ -207,9 +204,7 @@ pub struct EditBox {
 
 impl EditBox {
     fn create(parent: HWND, id: usize, font: HFONT, extra_style: u32) -> Result<Self> {
-
         unsafe {
-
             let hwnd = CreateWindowExW(
                 0,
                 wide("EDIT").as_ptr(),
@@ -236,22 +231,17 @@ impl EditBox {
     }
 
     pub fn set_text(&self, value: &str) {
-
         if self.value() == value {
-
             return;
         }
 
         unsafe {
-
             SetWindowTextW(self.hwnd, wide(value).as_ptr());
         }
     }
 
     pub fn value(&self) -> String {
-
         unsafe {
-
             let len = GetWindowTextLengthW(self.hwnd);
 
             let mut buf = vec![0u16; len as usize + 1];
@@ -263,25 +253,15 @@ impl EditBox {
     }
 
     fn focused(&self) -> bool {
-
-        unsafe {
-
-            GetFocus() == self.hwnd
-        }
+        unsafe { GetFocus() == self.hwnd }
     }
 
     fn shown(&self) -> bool {
-
-        unsafe {
-
-            GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0
-        }
+        unsafe { GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
     }
 
     fn focus(&self) {
-
         unsafe {
-
             ShowWindow(self.hwnd, SW_SHOW);
 
             SetFocus(self.hwnd);
@@ -293,7 +273,6 @@ impl EditBox {
     }
 
     fn place_focused(&self, box_rect: Rect, clip_rect: Rect, pad_x: i32, text_h: i32) {
-
         let pad_y = ((box_rect.h - text_h) / 2).max(2);
 
         let inner = box_rect.inset(pad_x, pad_y);
@@ -305,28 +284,21 @@ impl EditBox {
         let visible = self.focused() && bot - top >= 10;
 
         unsafe {
-
             if visible {
-
                 MoveWindow(self.hwnd, inner.x, top, inner.w, bot - top, 1);
 
                 if !self.shown() {
-
                     ShowWindow(self.hwnd, SW_SHOW);
                 }
             } else {
-
                 self.hide();
             }
         }
     }
 
     fn hide(&self) {
-
         unsafe {
-
             if self.shown() {
-
                 ShowWindow(self.hwnd, SW_HIDE);
             }
         }
@@ -359,11 +331,8 @@ struct SharedState {
 
 impl Drop for SharedState {
     fn drop(&mut self) {
-
         unsafe {
-
             if !self.input_brush.is_null() {
-
                 DeleteObject(self.input_brush);
             }
         }
@@ -372,33 +341,27 @@ impl Drop for SharedState {
 
 impl SharedState {
     fn hit_at(&self, x: i32, y: i32) -> Option<(Rect, Hit)> {
-
         self.hits.iter().find(|(r, _)| r.contains(x, y)).copied()
     }
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-
     unsafe {
-
         let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SharedState>;
 
         match message {
             id if id != 0 && id == TASKBAR.load(Ordering::Relaxed) => {
-
                 PostMessageW(hwnd, READD, 0, 0);
 
                 0
             },
             WM_CLOSE => {
-
                 ShowWindow(hwnd, SW_HIDE);
 
                 0
             },
             WM_NCHITTEST => HTCLIENT as LRESULT,
             WM_ACTIVATE if !ptr.is_null() && (w & 0xFFFF) as u32 == WA_INACTIVE => {
-
                 let target = l as HWND;
 
                 let internal = !target.is_null() && (target == hwnd || IsChild(hwnd, target) != 0);
@@ -406,9 +369,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 let in_modal = (*ptr).borrow().in_modal;
 
                 if !internal && !in_modal && IsWindowVisible(hwnd) != 0 {
-
                     {
-
                         let mut st = (*ptr).borrow_mut();
 
                         st.hovered = None;
@@ -425,7 +386,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
             },
             WM_ERASEBKGND => 1,
             WM_CTLCOLOREDIT if !ptr.is_null() => {
-
                 let hdc = w as HDC;
 
                 SetBkColor(hdc, theme::INPUT_BG.colorref());
@@ -435,13 +395,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 (*ptr).borrow().input_brush as LRESULT
             },
             WM_PAINT if !ptr.is_null() => {
-
                 let mut ps = PAINTSTRUCT::default();
 
                 let hdc = BeginPaint(hwnd, &mut ps);
 
                 if !hdc.is_null() {
-
                     (*ptr).borrow().canvas.present(hdc);
                 }
 
@@ -450,15 +408,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 0
             },
             WM_SETCURSOR if !ptr.is_null() && (l & 0xFFFF) as u32 == HTCLIENT => {
-
                 let st = (*ptr).borrow();
 
                 SetCursor(
                     if st.hovered.is_some() {
-
                         st.hand_cursor
                     } else {
-
                         st.arrow_cursor
                     },
                 );
@@ -466,7 +421,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 1
             },
             WM_MOUSEMOVE if !ptr.is_null() => {
-
                 let x = (l & 0xFFFF) as i16 as i32;
 
                 let y = ((l >> 16) & 0xFFFF) as i16 as i32;
@@ -474,7 +428,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 let mut st = (*ptr).borrow_mut();
 
                 if !st.tracking {
-
                     let mut tme = TRACKMOUSEEVENT {
                         cbSize:      size_of::<TRACKMOUSEEVENT>() as u32,
                         dwFlags:     TME_LEAVE,
@@ -483,7 +436,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                     };
 
                     if TrackMouseEvent(&mut tme) != 0 {
-
                         st.tracking = true;
                     }
                 }
@@ -491,7 +443,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 let next = st.hit_at(x, y);
 
                 if next != st.hovered {
-
                     st.hovered = next;
 
                     drop(st);
@@ -504,13 +455,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 0
             },
             WM_MOUSELEAVE if !ptr.is_null() => {
-
                 let mut st = (*ptr).borrow_mut();
 
                 st.tracking = false;
 
                 if st.hovered.take().is_some() {
-
                     drop(st);
 
                     InvalidateRect(hwnd, null(), 0);
@@ -521,7 +470,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 0
             },
             WM_LBUTTONDOWN if !ptr.is_null() => {
-
                 let x = (l & 0xFFFF) as i16 as i32;
 
                 let y = ((l >> 16) & 0xFFFF) as i16 as i32;
@@ -529,12 +477,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 let hit = (*ptr).borrow().hit_at(x, y);
 
                 if hit.is_none() {
-
                     SetFocus(hwnd);
                 }
 
                 {
-
                     let mut st = (*ptr).borrow_mut();
 
                     st.pressed = hit;
@@ -549,7 +495,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 0
             },
             WM_LBUTTONUP if !ptr.is_null() => {
-
                 let x = (l & 0xFFFF) as i16 as i32;
 
                 let y = ((l >> 16) & 0xFFFF) as i16 as i32;
@@ -567,29 +512,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 if let Some((_, act)) = current
                     && current == pressed
                 {
-
                     st.queue.push_back(Event::Hit(act));
                 } else {
-
                     st.queue.push_back(Event::EditChanged);
                 }
 
                 0
             },
             WM_MOUSEWHEEL if !ptr.is_null() => {
-
                 let delta = ((w >> 16) & 0xFFFF) as i16 as i32;
 
                 let mut st = (*ptr).borrow_mut();
 
                 if st.max_scroll > 0 {
-
                     let step = st.canvas.px(32.0);
 
                     let next = (st.scroll_y - delta * step / 120).clamp(0, st.max_scroll);
 
                     if next != st.scroll_y {
-
                         st.scroll_y = next;
 
                         st.queue.push_back(Event::EditChanged);
@@ -599,13 +539,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 0
             },
             WM_COMMAND if !ptr.is_null() => {
-
                 let id = w & 0xFFFF;
 
                 let code = ((w >> 16) & 0xFFFF) as u32;
 
                 if code == 0 && matches!(id, MENU_SHOW | MENU_INVITE | MENU_LOG | MENU_EXIT) {
-
                     PostMessageW(hwnd, MENU_CMD, id, 0);
 
                     return 0;
@@ -614,43 +552,35 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 if matches!(id, EDIT_NAME_ID | EDIT_TARGET_ID | EDIT_PORT_ID)
                     && matches!(code, EN_CHANGE | EN_SETFOCUS | EN_KILLFOCUS)
                 {
-
                     (*ptr).borrow_mut().queue.push_back(Event::EditChanged);
                 }
 
                 0
             },
             TRAY => {
-
                 match l as u32 {
                     WM_LBUTTONUP if !ptr.is_null() => {
-
                         let recently_closed = (*ptr)
                             .borrow()
                             .deactivated_at
                             .is_some_and(|t| t.elapsed() < Duration::from_millis(250));
 
                         if IsWindowVisible(hwnd) != 0 {
-
                             ShowWindow(hwnd, SW_HIDE);
                         } else if !recently_closed {
-
                             SetForegroundWindow(hwnd);
 
                             PostMessageW(hwnd, MENU_CMD, MENU_SHOW, 0);
                         }
                     },
                     WM_RBUTTONUP => {
-
                         let menu = CreatePopupMenu();
 
                         if menu.is_null() {
-
                             return 0;
                         }
 
                         if !ptr.is_null() {
-
                             (*ptr).borrow_mut().in_modal = true;
                         }
 
@@ -660,7 +590,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                             (MENU_LOG, "查看日志"),
                             (MENU_EXIT, "退出执行端"),
                         ] {
-
                             AppendMenuW(menu, MF_STRING, id, wide(label).as_ptr());
                         }
 
@@ -683,15 +612,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                         DestroyMenu(menu);
 
                         if !ptr.is_null() {
-
                             (*ptr).borrow_mut().in_modal = false;
                         }
 
                         if cmd != 0 {
-
                             PostMessageW(hwnd, MENU_CMD, cmd as usize, 0);
                         } else if IsWindowVisible(hwnd) != 0 {
-
                             ShowWindow(hwnd, SW_HIDE);
                         }
 
@@ -703,7 +629,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 0
             },
             WM_DESTROY => {
-
                 PostQuitMessage(0);
 
                 0
@@ -731,11 +656,8 @@ pub struct Form {
 
 impl Drop for Form {
     fn drop(&mut self) {
-
         unsafe {
-
             if self.notified.get() {
-
                 Shell_NotifyIconW(NIM_DELETE, &self.notification);
             }
 
@@ -750,9 +672,7 @@ impl Drop for Form {
 
 impl Form {
     pub fn new(title: &str) -> Result<Self> {
-
         unsafe {
-
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
 
             let instance = GetModuleHandleW(null());
@@ -762,14 +682,11 @@ impl Form {
             let dpi = GetDpiForSystem();
 
             let load_icon = |id, cx, cy| {
-
                 let handle: HICON = LoadImageW(instance, without_provenance(id), IMAGE_ICON, cx, cy, LR_SHARED);
 
                 if handle.is_null() {
-
                     LoadIconW(null_mut(), IDI_APPLICATION)
                 } else {
-
                     handle
                 }
             };
@@ -936,9 +853,7 @@ impl Form {
     }
 
     pub fn notify(&self) -> Result<()> {
-
         unsafe {
-
             ensure!(SetTimer(self.hwnd, 1, 1000, None) != 0, "无法创建托盘定时器");
 
             ensure!(
@@ -953,9 +868,7 @@ impl Form {
     }
 
     pub fn set_status(&mut self, status: Status) {
-
         if self.status == status {
-
             return;
         }
 
@@ -970,22 +883,18 @@ impl Form {
         self.notification.hIcon = small;
 
         unsafe {
-
             SendMessageW(self.hwnd, WM_SETICON, ICON_BIG as usize, big as isize);
 
             SendMessageW(self.hwnd, WM_SETICON, ICON_SMALL as usize, small as isize);
 
             if self.notified.get() {
-
                 Shell_NotifyIconW(NIM_MODIFY, &self.notification);
             }
         }
     }
 
     pub fn copy_to_clipboard(&self, value: &str) {
-
         unsafe {
-
             SetWindowTextW(self.clip_box.hwnd, wide(value).as_ptr());
 
             SendMessageW(self.clip_box.hwnd, EM_SETSEL_MSG, 0, -1);
@@ -995,7 +904,6 @@ impl Form {
     }
 
     pub fn focus_input(&self, field: InputField) {
-
         match field {
             InputField::McpName => self.mcp_name.focus(),
             InputField::McpTarget => self.mcp_cmd.focus(),
@@ -1004,7 +912,6 @@ impl Form {
     }
 
     pub fn reset_scroll(&self) {
-
         let mut st = self.shared.borrow_mut();
 
         st.scroll_y = 0;
@@ -1013,22 +920,15 @@ impl Form {
     }
 
     pub fn scroll_to_bottom(&self) {
-
         self.shared.borrow_mut().pin_bottom = true;
     }
 
     pub fn visible(&self) -> bool {
-
-        unsafe {
-
-            IsWindowVisible(self.hwnd) != 0
-        }
+        unsafe { IsWindowVisible(self.hwnd) != 0 }
     }
 
     pub(super) fn primary_work_area() -> RECT {
-
         unsafe {
-
             let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
 
             let mut info = MONITORINFO {
@@ -1037,10 +937,8 @@ impl Form {
             };
 
             if !mon.is_null() && GetMonitorInfoW(mon, &mut info) != 0 {
-
                 info.rcWork
             } else {
-
                 RECT {
                     left:   0,
                     top:    0,
@@ -1052,9 +950,7 @@ impl Form {
     }
 
     pub(super) fn position_bottom_right(&self) {
-
         unsafe {
-
             let margin = (10.0 * self.scale).round() as i32;
 
             let work = Self::primary_work_area();
@@ -1078,23 +974,18 @@ impl Form {
     #[cfg(test)]
 
     pub(super) fn hwnd(&self) -> HWND {
-
         self.hwnd
     }
 
     #[cfg(test)]
 
     pub(super) fn margin(&self) -> i32 {
-
         (10.0 * self.scale).round() as i32
     }
 
     pub fn show(&self, open: bool) {
-
         unsafe {
-
             if open {
-
                 self.shared.borrow_mut().deactivated_at = None;
 
                 self.position_bottom_right();
@@ -1105,18 +996,15 @@ impl Form {
 
                 SetFocus(self.hwnd);
             } else {
-
                 ShowWindow(self.hwnd, SW_HIDE);
             }
         }
     }
 
     pub fn confirm(&self, text: &str) -> bool {
-
         self.shared.borrow_mut().in_modal = true;
 
         let confirmed = unsafe {
-
             MessageBoxW(
                 self.hwnd,
                 wide(text).as_ptr(),
@@ -1128,9 +1016,7 @@ impl Form {
         self.shared.borrow_mut().in_modal = false;
 
         if self.visible() {
-
             unsafe {
-
                 SetForegroundWindow(self.hwnd);
             }
         }
@@ -1139,11 +1025,9 @@ impl Form {
     }
 
     pub fn warn(&self, text: &str) {
-
         self.shared.borrow_mut().in_modal = true;
 
         unsafe {
-
             MessageBoxW(
                 self.hwnd,
                 wide(text).as_ptr(),
@@ -1155,16 +1039,13 @@ impl Form {
         self.shared.borrow_mut().in_modal = false;
 
         if self.visible() {
-
             unsafe {
-
                 SetForegroundWindow(self.hwnd);
             }
         }
     }
 
     pub fn render(&self, vm: &ViewModel<'_>) {
-
         let mut st = self.shared.borrow_mut();
 
         let hovered = st.hovered;
@@ -1173,13 +1054,10 @@ impl Form {
 
         let resolve_state = |rect, act| {
             if hovered != Some((rect, act)) {
-
                 WidgetState::Normal
             } else if pressed == hovered {
-
                 WidgetState::Pressed
             } else {
-
                 WidgetState::Hover
             }
         };
@@ -1334,7 +1212,6 @@ impl Form {
         let mut body_hits: Vec<(Rect, Hit)> = Vec::new();
 
         let clip_body = |r: Rect| {
-
             let top = r.y.max(body.y);
 
             let bottom = r.bottom().min(body.bottom());
@@ -1360,9 +1237,7 @@ impl Form {
 
         match vm.tab {
             Tab::Live => {
-
                 if vm.sessions.is_empty() {
-
                     let empty_h = st.canvas.px(74.0);
 
                     let card = Rect::new(content_x, cur_y, content_w, empty_h);
@@ -1388,9 +1263,7 @@ impl Form {
 
                     cur_y += empty_h + gap_md;
                 } else {
-
                     for (idx, s) in vm.sessions.iter().enumerate() {
-
                         let ch = st.canvas.px(108.0);
 
                         let card = Rect::new(content_x, cur_y, content_w, ch);
@@ -1513,7 +1386,6 @@ impl Form {
                 .into_iter()
                 .enumerate()
                 {
-
                     let ry = ep_card.y + (row_i as i32) * row_h;
 
                     let copy_rect = Rect::new(
@@ -1554,10 +1426,8 @@ impl Form {
                     let act = Hit::Copy(kind);
 
                     let ic = if vm.copied == Some(kind) {
-
                         Icon::Check
                     } else {
-
                         Icon::Copy
                     };
 
@@ -1637,7 +1507,6 @@ impl Form {
             },
 
             Tab::Mcp => {
-
                 let draw_form = |canvas: &mut Canvas,
                                  y_top: i32,
                                  d: &DraftCard<'_>,
@@ -1645,7 +1514,6 @@ impl Form {
                                  name_focused: bool,
                                  cmd_focused: bool|
                  -> (i32, Rect, Rect, &'static str, Rect) {
-
                     let pad = canvas.px(12.0);
 
                     let head_h = canvas.px(18.0);
@@ -1694,10 +1562,8 @@ impl Form {
                     let iw = card.w - pad * 2;
 
                     let heading = if d.is_new {
-
                         "新建 MCP 卡片"
                     } else {
-
                         "编辑 MCP 卡片"
                     };
 
@@ -1741,10 +1607,8 @@ impl Form {
                     let name_box = Rect::new(ix, row1_in_y, name_w, input_h);
 
                     let name_border = if name_focused {
-
                         theme::INPUT_FOCUS
                     } else {
-
                         theme::INPUT_BORDER
                     };
 
@@ -1762,13 +1626,10 @@ impl Form {
                     let scope_act = Hit::ToggleScopeMenu;
 
                     let scope_border = if d.scope_open {
-
                         theme::INPUT_FOCUS
                     } else if body_state(scope_box, scope_act) != WidgetState::Normal {
-
                         theme::INPUT_HOVER
                     } else {
-
                         theme::INPUT_BORDER
                     };
 
@@ -1794,10 +1655,8 @@ impl Form {
 
                     canvas.draw_icon(
                         if d.scope_open {
-
                             Icon::ChevronUp
                         } else {
-
                             Icon::ChevronDown
                         },
                         scope_box.right() as f32 - canvas.px(12.0) as f32,
@@ -1836,7 +1695,6 @@ impl Form {
                         .into_iter()
                         .enumerate()
                     {
-
                         let sx = track.x + seg_pad + (si as i32) * seg_w;
 
                         let sw = if si == 2 { track.right() - seg_pad - sx } else { seg_w };
@@ -1846,7 +1704,6 @@ impl Form {
                         let active = d.transport == raw_tr;
 
                         if active {
-
                             canvas.rrect(srect, 5.0 * self.scale as f32, Some(theme::PRIMARY_BG), None);
                         }
 
@@ -1867,10 +1724,8 @@ impl Form {
                     let is_stdio = d.transport == "stdio";
 
                     let (field_lbl, placeholder) = if is_stdio {
-
                         ("命令", "C:\\Tools\\bridge.exe --arg")
                     } else {
-
                         ("URL", "http://127.0.0.1:12463/mcp")
                     };
 
@@ -1885,10 +1740,8 @@ impl Form {
                     let cmd_box = Rect::new(ix, card.y + cmd_off, iw, input_h);
 
                     let cmd_border = if cmd_focused {
-
                         theme::INPUT_FOCUS
                     } else {
-
                         theme::INPUT_BORDER
                     };
 
@@ -1902,7 +1755,6 @@ impl Form {
                     hits.push((cmd_box, Hit::FocusInput(InputField::McpTarget)));
 
                     if let Some(err) = d.error {
-
                         canvas.draw_text(
                             err,
                             Rect::new(ix, cmd_box.bottom() + canvas.px(5.0), iw, canvas.px(18.0)),
@@ -1921,7 +1773,6 @@ impl Form {
                     if !d.is_new
                         && let Some(edit_idx) = d.index
                     {
-
                         let del_act = Hit::DeleteMcp(edit_idx);
 
                         let del_w = canvas.button_width(Some(Icon::Trash), "删除");
@@ -1975,12 +1826,10 @@ impl Form {
                 let cmd_focused = self.mcp_cmd.focused();
 
                 for (idx, m) in vm.mcps.iter().enumerate() {
-
                     if let Some(d) = &vm.draft
                         && !d.is_new
                         && d.index == Some(idx)
                     {
-
                         let (ch, nb, cb, ph, sb) =
                             draw_form(&mut st.canvas, cur_y, d, &mut body_hits, name_focused, cmd_focused);
 
@@ -1989,7 +1838,6 @@ impl Form {
                         cmd_edit_rect = Some((cb, ph));
 
                         if d.scope_open {
-
                             scope_popup_anchor = Some((sb, d.scope.to_owned()));
                         }
 
@@ -2001,10 +1849,8 @@ impl Form {
                     let has_status = !matches!(m.probe, ProbeStatus::Idle);
 
                     let ch = if has_status {
-
                         st.canvas.px(88.0)
                     } else {
-
                         st.canvas.px(68.0)
                     };
 
@@ -2024,10 +1870,8 @@ impl Form {
                     let edit_rect = Rect::new(ix + iw - btn_h, row_y, btn_h, btn_h);
 
                     let probe_lbl = if matches!(m.probe, ProbeStatus::Testing) {
-
                         "探测中…"
                     } else {
-
                         "测试连接"
                     };
 
@@ -2075,15 +1919,12 @@ impl Form {
                     let mut px_x = ix + name_draw_w + st.canvas.px(6.0);
 
                     let tr_short = if m.transport == "streamable_http" {
-
                         "http"
                     } else {
-
                         m.transport.as_str()
                     };
 
                     for tag in [tr_short, m.scope.as_str()] {
-
                         let (tw, _) = st.canvas.measure_text(tag, FontRole::Mono);
 
                         let pw = tw + st.canvas.px(10.0);
@@ -2091,7 +1932,6 @@ impl Form {
                         let ph = st.canvas.px(20.0);
 
                         if px_x + pw <= test_rect.x - st.canvas.px(4.0) {
-
                             let prect = Rect::new(px_x, row_y + (btn_h - ph) / 2, pw, ph);
 
                             st.canvas
@@ -2119,7 +1959,6 @@ impl Form {
 
                     match &m.probe {
                         ProbeStatus::Ok(tools) => {
-
                             let msg = format!("● 连接正常 · 提供 {tools} 个工具");
 
                             st.canvas.draw_text(
@@ -2131,7 +1970,6 @@ impl Form {
                             );
                         },
                         ProbeStatus::Err(err) => {
-
                             st.canvas.draw_text(
                                 err,
                                 Rect::new(ix, card.y + st.canvas.px(63.0), iw, st.canvas.px(18.0)),
@@ -2149,7 +1987,6 @@ impl Form {
                 if let Some(d) = &vm.draft
                     && d.is_new
                 {
-
                     let (ch, nb, cb, ph, sb) =
                         draw_form(&mut st.canvas, cur_y, d, &mut body_hits, name_focused, cmd_focused);
 
@@ -2158,13 +1995,11 @@ impl Form {
                     cmd_edit_rect = Some((cb, ph));
 
                     if d.scope_open {
-
                         scope_popup_anchor = Some((sb, d.scope.to_owned()));
                     }
 
                     cur_y += ch;
                 } else {
-
                     // Bottom Dashed "+ 新建" Slot (distinct non-primary style!)
                     let slot_h = st.canvas.px(36.0);
 
@@ -2173,10 +2008,8 @@ impl Form {
                     let slot_state = body_state(slot_rect, Hit::NewMcp);
 
                     let (s_bg, s_border, s_fg) = if slot_state == WidgetState::Normal {
-
                         (theme::SLOT_BG, theme::SLOT_BORDER, theme::TEXT_SUB)
                     } else {
-
                         (theme::SLOT_HOVER_BG, theme::PRIMARY_BORDER, theme::TEXT_TEAL)
                     };
 
@@ -2222,20 +2055,16 @@ impl Form {
             },
 
             Tab::Access => {
-
                 // 1. Pairing Card
                 let pair_h = if vm.invitation.is_some() {
-
                     st.canvas.px(116.0)
                 } else {
-
                     st.canvas.px(88.0)
                 };
 
                 let pair_card = Rect::new(content_x, cur_y, content_w, pair_h);
 
                 let (p_bg, p_border, p_title, p_title_col) = if vm.invitation.is_some() {
-
                     (
                         theme::PAIR_CARD_BG,
                         theme::PAIR_CARD_BORDER,
@@ -2243,7 +2072,6 @@ impl Form {
                         theme::TEXT_AMBER,
                     )
                 } else {
-
                     (theme::CARD_BG, theme::CARD_BORDER, "新设备配对", theme::TEXT_MAIN)
                 };
 
@@ -2256,10 +2084,8 @@ impl Form {
                 let top_y = pair_card.y + st.canvas.px(9.0);
 
                 let (inv_role, inv_lbl) = if vm.invitation.is_some() {
-
                     (ButtonRole::Secondary, "关闭配对")
                 } else {
-
                     (ButtonRole::Primary, "开始配对")
                 };
 
@@ -2286,7 +2112,6 @@ impl Form {
                 body_hits.push((inv_rect, Hit::ToggleInvite));
 
                 if let Some((code, left, attempts)) = vm.invitation {
-
                     let cbox = Rect::new(ix, top_y + btn_h + st.canvas.px(8.0), iw, st.canvas.px(60.0));
 
                     st.canvas.rrect(
@@ -2314,7 +2139,6 @@ impl Form {
                         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
                     );
                 } else {
-
                     st.canvas.draw_text(
                         "配对即授权控制端以当前用户身份执行命令、同步文件和更新程序。",
                         Rect::new(ix, top_y + btn_h + st.canvas.px(6.0), iw, st.canvas.px(36.0)),
@@ -2340,7 +2164,6 @@ impl Form {
                 cur_y += st.canvas.px(22.0);
 
                 if vm.peers.is_empty() {
-
                     st.canvas.draw_text(
                         "暂无已配对设备",
                         Rect::new(content_x + st.canvas.px(4.0), cur_y, content_w, st.canvas.px(22.0)),
@@ -2351,9 +2174,7 @@ impl Form {
 
                     cur_y += st.canvas.px(28.0);
                 } else {
-
                     for (idx, (peer_id, peer_name)) in vm.peers.iter().enumerate() {
-
                         let ph = st.canvas.px(52.0);
 
                         let pcard = Rect::new(content_x, cur_y, content_w, ph);
@@ -2375,13 +2196,10 @@ impl Form {
                         let pw = rev_rect.x - pcard.x - st.canvas.px(18.0);
 
                         let title = if !peer_name.is_empty() {
-
                             peer_name.as_str()
                         } else if peer_id.len() >= 12 {
-
                             &peer_id[..12]
                         } else {
-
                             peer_id.as_str()
                         };
 
@@ -2449,7 +2267,6 @@ impl Form {
                 let mut right_edge = scard.right() - st.canvas.px(12.0);
 
                 if port_changed {
-
                     let sp_w = st.canvas.button_width(None, "保存");
 
                     let sp_rect = Rect::new(right_edge - sp_w, scard.y + (srow_h - btn_h) / 2, sp_w, btn_h);
@@ -2472,10 +2289,8 @@ impl Form {
                 let pbox = Rect::new(right_edge - pbox_w, scard.y + (srow_h - btn_h) / 2, pbox_w, btn_h);
 
                 let p_border = if self.port.focused() {
-
                     theme::INPUT_FOCUS
                 } else {
-
                     theme::INPUT_BORDER
                 };
 
@@ -2515,7 +2330,6 @@ impl Form {
                 .into_iter()
                 .enumerate()
                 {
-
                     let ry = scard.y + (ri as i32 + 1) * srow_h;
 
                     let row_rect = Rect::new(scard.x, ry, scard.w, srow_h);
@@ -2555,11 +2369,9 @@ impl Form {
         st.max_scroll = (content_total_h - body.h).max(0);
 
         if st.pin_bottom {
-
             st.pin_bottom = false;
 
             if st.scroll_y != st.max_scroll {
-
                 st.scroll_y = st.max_scroll;
 
                 drop(st);
@@ -2571,13 +2383,11 @@ impl Form {
         }
 
         if st.scroll_y > st.max_scroll {
-
             st.scroll_y = st.max_scroll;
         }
 
         // Draw subtle scrollbar thumb if needed
         if st.max_scroll > 0 {
-
             let track_h = body.h - st.canvas.px(8.0);
 
             let thumb_h = ((body.h as f32 / content_total_h as f32) * track_h as f32)
@@ -2611,14 +2421,11 @@ impl Form {
         let mut active_input = None;
 
         for (edit, field, flags) in inputs {
-
             let Some((rect, placeholder)) = field else {
-
                 continue;
             };
 
             if scope_popup_anchor.is_none() && edit.focused() {
-
                 active_input = Some((edit.hwnd, rect));
 
                 continue;
@@ -2627,10 +2434,8 @@ impl Form {
             let value = edit.value();
 
             let (text, color) = if value.is_empty() {
-
                 (placeholder, theme::TEXT_MUTED)
             } else {
-
                 (value.as_str(), theme::TEXT_MAIN)
             };
 
@@ -2647,7 +2452,6 @@ impl Form {
         let mut overlay_hits: Vec<(Rect, Hit)> = Vec::new();
 
         if let Some((anchor, current_scope)) = scope_popup_anchor {
-
             let item_h = st.canvas.px(30.0);
 
             let menu_pad = st.canvas.px(4.0);
@@ -2664,7 +2468,6 @@ impl Form {
             );
 
             for (oi, (val, hint)) in [("project", "随项目"), ("device", "整机")].into_iter().enumerate() {
-
                 let iy = menu_rect.y + menu_pad + (oi as i32) * (item_h + st.canvas.px(2.0));
 
                 let irect = Rect::new(menu_rect.x + menu_pad, iy, menu_rect.w - menu_pad * 2, item_h);
@@ -2676,11 +2479,9 @@ impl Form {
                 let hov = resolve_state(irect, pick_act) != WidgetState::Normal;
 
                 if active {
-
                     st.canvas
                         .rrect(irect, 5.0 * self.scale as f32, Some(theme::PRIMARY_BG), None);
                 } else if hov {
-
                     st.canvas
                         .rrect(irect, 5.0 * self.scale as f32, Some(theme::SECONDARY_BG), None);
                 }
@@ -2750,7 +2551,6 @@ impl Form {
         .into_iter()
         .enumerate()
         {
-
             let sx = nav_pad_x + (ti as i32) * (seg_w + nav_gap);
 
             let sw = if ti == 2 { w - nav_pad_x - sx } else { seg_w };
@@ -2764,23 +2564,18 @@ impl Form {
             let hov = resolve_state(srect, tab_act) != WidgetState::Normal;
 
             if selected {
-
                 st.canvas
                     .rrect(srect, 8.0 * self.scale as f32, Some(theme::PRIMARY_BG), None);
             } else if hov {
-
                 st.canvas
                     .rrect(srect, 8.0 * self.scale as f32, Some(theme::CARD_BG), None);
             }
 
             let fg = if selected {
-
                 theme::WHITE
             } else if hov {
-
                 theme::TEXT_MAIN
             } else {
-
                 theme::TEXT_SUB
             };
 
@@ -2829,11 +2624,9 @@ impl Form {
         all_hits.append(&mut footer_hits);
 
         for (r, act) in body_hits {
-
             let visible = clip_body(r);
 
             if visible.h > 0 {
-
                 all_hits.push((visible, act));
             }
         }
@@ -2844,39 +2637,30 @@ impl Form {
 
         // 移动或隐藏原生输入框会同步回调窗口过程，必须先释放共享状态的借用。
         for (edit, _, _) in inputs {
-
             if let Some((hwnd, rect)) = active_input
                 && edit.hwnd == hwnd
             {
-
                 edit.place_focused(rect, body, in_pad_x, mono_h);
             } else {
-
                 edit.hide();
             }
         }
 
         unsafe {
-
             InvalidateRect(self.hwnd, null(), 0);
         }
     }
 
     pub fn next(&mut self) -> Result<Event> {
-
         if let Some(ev) = self.shared.borrow_mut().queue.pop_front() {
-
             return Ok(ev);
         }
 
         unsafe {
-
             let mut msg = MSG::default();
 
             loop {
-
                 if let Some(ev) = self.shared.borrow_mut().queue.pop_front() {
-
                     return Ok(ev);
                 }
 
@@ -2885,19 +2669,15 @@ impl Form {
                 ensure!(result >= 0, io::Error::last_os_error());
 
                 if result == 0 {
-
                     return Ok(Event::Quit);
                 }
 
                 if msg.hwnd == self.hwnd {
-
                     if msg.message == WM_TIMER {
-
                         return Ok(Event::Tick);
                     }
 
                     if msg.message == MENU_CMD {
-
                         let ev = match msg.wParam {
                             MENU_SHOW => Event::MenuShow,
                             MENU_INVITE => Event::MenuInvite,
@@ -2910,7 +2690,6 @@ impl Form {
                     }
 
                     if msg.message == READD {
-
                         self.notify()?;
 
                         continue;
@@ -2918,38 +2697,30 @@ impl Form {
                 }
 
                 if msg.message == WM_KEYDOWN {
-
                     let vk = msg.wParam as u16;
 
                     if vk == VK_ESCAPE {
-
                         return Ok(Event::Escape);
                     }
 
                     if vk == VK_RETURN {
-
                         if msg.hwnd == self.port.hwnd {
-
                             return Ok(Event::Hit(Hit::SavePort));
                         }
 
                         if msg.hwnd == self.mcp_name.hwnd || msg.hwnd == self.mcp_cmd.hwnd {
-
                             return Ok(Event::Hit(Hit::SaveMcp));
                         }
                     }
 
                     if vk == VK_TAB {
-
                         if msg.hwnd == self.mcp_name.hwnd {
-
                             self.mcp_cmd.focus();
 
                             continue;
                         }
 
                         if msg.hwnd == self.mcp_cmd.hwnd {
-
                             self.mcp_name.focus();
 
                             continue;
@@ -2962,7 +2733,6 @@ impl Form {
                 DispatchMessageW(&msg);
 
                 if let Some(ev) = self.shared.borrow_mut().queue.pop_front() {
-
                     return Ok(ev);
                 }
             }

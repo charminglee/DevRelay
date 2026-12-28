@@ -19,7 +19,6 @@ pub struct Legacy {
 
 impl Legacy {
     pub async fn connect(client: Client, uri: &str) -> Result<Self> {
-
         let url = Url::parse(uri)?;
 
         let response = client
@@ -41,11 +40,9 @@ impl Legacy {
         let mut events: Events = Box::pin(SseStream::from_bytes_stream(response.bytes_stream()));
 
         while let Some(event) = events.next().await {
-
             let event = event.map_err(|_| io::Error::other("SSE 解析失败"))?;
 
             if event.event.as_deref() != Some("endpoint") {
-
                 continue;
             }
 
@@ -71,15 +68,12 @@ impl Transport<RoleClient> for Legacy {
     type Error = io::Error;
 
     fn send(&mut self, item: TxJsonRpcMessage<RoleClient>) -> impl Future<Output=io::Result<()>>+Send+'static {
-
         let req = self.client.post(self.endpoint.clone()).json(&item);
 
         async move {
-
             let response = req.send().await.map_err(io::Error::other)?;
 
             if !response.status().is_success() {
-
                 return Err(io::Error::other(format!("MCP POST {}", response.status())));
             }
 
@@ -88,20 +82,15 @@ impl Transport<RoleClient> for Legacy {
     }
 
     async fn receive(&mut self) -> Option<RxJsonRpcMessage<RoleClient>> {
-
         while let Some(item) = self.events.next().await {
-
             let event = item.ok()?;
 
             if !matches!(event.event.as_deref(), None | Some("message")) {
-
                 continue;
             }
 
             if let Some(data) = event.data {
-
                 if data.len() > relay_protocol::MAX_RESULT {
-
                     return None;
                 }
 
@@ -113,7 +102,6 @@ impl Transport<RoleClient> for Legacy {
     }
 
     async fn close(&mut self) -> io::Result<()> {
-
         self.events = Box::pin(tokio_stream::empty());
 
         Ok(())
