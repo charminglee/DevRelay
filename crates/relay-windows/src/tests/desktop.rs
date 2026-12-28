@@ -80,3 +80,67 @@ fn print_window_success_ignores_last_error() {
     })
     .unwrap();
 }
+
+#[test]
+
+fn successful_print_window_skips_graphics_capture() {
+
+    let mut meta = json!({});
+
+    let bytes = window_image(&mut meta, Ok(vec![1]), || panic!("不应再次捕获")).unwrap();
+
+    assert_eq!(bytes, [1]);
+
+    assert_eq!(meta["capture_method"], "PrintWindow");
+
+    assert!(meta.get("gdi_error").is_none());
+}
+
+#[test]
+
+fn graphics_capture_reports_actual_frame_size_and_preserves_diagnostics() {
+
+    let mut meta = json!({"width":1940,"height":1040});
+
+    let bytes = window_image(&mut meta, Err(anyhow!("GetLastError=5")), || Ok((1920, 1020, vec![2]))).unwrap();
+
+    assert_eq!(bytes, [2]);
+
+    assert_eq!(meta["capture_method"], "Windows.Graphics.Capture");
+
+    assert_eq!(meta["gdi_error"], "GetLastError=5");
+
+    assert_eq!(meta["width"], 1920);
+
+    assert_eq!(meta["height"], 1020);
+}
+
+#[test]
+
+fn failed_window_capture_reports_both_errors() {
+
+    let mut meta = json!({});
+
+    let error = window_image(&mut meta, Err(anyhow!("GetLastError=5")), || bail!("等待窗口帧超时")).unwrap_err();
+
+    let message = format!("{error:#}");
+
+    assert!(message.contains("GetLastError=5"));
+
+    assert!(message.contains("等待窗口帧超时"));
+
+    assert!(meta.get("capture_method").is_none());
+}
+
+#[test]
+
+fn capture_size_limits_apply_to_both_window_backends() {
+
+    assert!(check_size(6000, 4000).is_ok());
+
+    assert!(check_size(6001, 4000).is_err());
+
+    assert!(check_size(0, 4000).is_err());
+
+    assert!(check_size(i32::MAX, i32::MAX).is_err());
+}

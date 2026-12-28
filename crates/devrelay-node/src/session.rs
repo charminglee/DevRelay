@@ -541,6 +541,15 @@ impl Node {
                     operation().stage("DESKTOP_UNAVAILABLE", "desktop")
                 })
                 .await?
+                .inspect(|result| {
+                    if let Some(error) = result["structuredContent"]["gdi_error"].as_str() {
+
+                        self.log(&format!(
+                            "{} capture_window {error}，Windows Graphics Capture 成功",
+                            r.id
+                        ));
+                    }
+                })
                 .inspect_err(|error| {
                     if r.op == "capture_window" {
 

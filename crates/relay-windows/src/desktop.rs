@@ -21,6 +21,8 @@ use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+mod wgc;
+
 fn session(pid: u32) -> Result<u32> {
 
     let mut id = 0;
@@ -403,16 +405,23 @@ fn print_window(call: impl FnOnce() -> i32) -> Result<()> {
     bail!("PrintWindow 失败，GetLastError={code}，错误码仅供诊断，无法据此确定原因")
 }
 
+fn check_size(w: i32, h: i32) -> Result<()> {
+
+    ensure!(
+        w > 0 && h > 0 && i64::from(w) * i64::from(h) <= 24_000_000,
+        "捕获尺寸异常或超过 2400 万像素"
+    );
+
+    Ok(())
+}
+
 fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
 
     let w = rect.right - rect.left;
 
     let h = rect.bottom - rect.top;
 
-    ensure!(
-        w > 0 && h > 0 && i64::from(w) * i64::from(h) <= 24_000_000,
-        "捕获尺寸异常或超过 2400 万像素"
-    );
+    check_size(w, h)?;
 
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -486,6 +495,60 @@ fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
     }
 }
 
+fn capture_target(id: &str) -> Result<(HWND, Value, RECT)> {
+
+    let (hwnd, meta, rect) = lookup(id)?;
+
+    ensure!(
+        meta["minimized"] == false && meta["responsive"] == true,
+        "窗口已最小化或未响应"
+    );
+
+    let mut affinity = 0;
+
+    unsafe {
+
+        GetWindowDisplayAffinity(hwnd, &mut affinity);
+    }
+
+    ensure!(affinity == 0, "窗口禁止捕获");
+
+    check_size(rect.right - rect.left, rect.bottom - rect.top)?;
+
+    Ok((hwnd, meta, rect))
+}
+
+fn window_image(
+    meta: &mut Value,
+    gdi: Result<Vec<u8>>,
+    graphics_capture: impl FnOnce() -> Result<(i32, i32, Vec<u8>)>,
+) -> Result<Vec<u8>> {
+
+    match gdi {
+        Ok(bytes) => {
+
+            meta["capture_method"] = json!("PrintWindow");
+
+            Ok(bytes)
+        },
+        Err(error) => {
+
+            let (width, height, bytes) =
+                graphics_capture().with_context(|| format!("{error:#}，Windows Graphics Capture 也未能捕获该窗口"))?;
+
+            meta["capture_method"] = json!("Windows.Graphics.Capture");
+
+            meta["gdi_error"] = json!(format!("{error:#}"));
+
+            meta["width"] = json!(width);
+
+            meta["height"] = json!(height);
+
+            Ok(bytes)
+        },
+    }
+}
+
 fn capture_once(id: Option<&str>, display: Option<&str>) -> Result<Value> {
 
     interactive()?;
@@ -497,23 +560,14 @@ fn capture_once(id: Option<&str>, display: Option<&str>) -> Result<Value> {
 
     let (mut meta, image) = if let Some(id) = id {
 
-        let (hwnd, meta, rect) = lookup(id)?;
+        let (hwnd, mut meta, rect) = capture_target(id)?;
 
-        ensure!(
-            meta["minimized"] == false && meta["responsive"] == true,
-            "窗口已最小化或未响应"
-        );
+        let bytes = window_image(&mut meta, pixels(rect, Some(hwnd)), || {
 
-        let mut affinity = 0;
+            let (hwnd, _, _) = capture_target(id)?;
 
-        unsafe {
-
-            GetWindowDisplayAffinity(hwnd, &mut affinity);
-        }
-
-        ensure!(affinity == 0, "窗口禁止捕获");
-
-        let bytes = pixels(rect, Some(hwnd))?;
+            wgc::capture(hwnd)
+        })?;
 
         lookup(id)?;
 
