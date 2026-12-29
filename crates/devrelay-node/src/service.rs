@@ -14,10 +14,12 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Response, Status, Streaming};
 
 use crate::access::Access;
+use crate::capture::Capture;
 use crate::journal::Journal;
 use crate::session::Sessions;
 
 pub struct Node {
+    pub capture:     Capture,
     pub maintenance: crate::update::Maintenance,
     pub shutdown:    tokio_util::sync::CancellationToken,
     pub home:        PathBuf,
@@ -30,6 +32,7 @@ pub struct Node {
 impl Node {
     pub fn new(home: PathBuf, id: String) -> Result<Self> {
         Ok(Self {
+            capture: Capture::default(),
             shutdown: tokio_util::sync::CancellationToken::new(),
             maintenance: crate::update::Maintenance::default(),
             access: Mutex::new(Access::load(&home)?),

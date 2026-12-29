@@ -149,6 +149,15 @@ exclude = ["cache/"]
     Assert-RelaySmoke ($tools.Count -eq 27 -and $tools -contains 'upload_file' -and $tools -contains 'download_file' -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
     $begin = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'begin_test'; arguments = @{ project_root = $project } }
     Assert-RelaySmoke ($begin.structuredContent.reused -and $begin.structuredContent.epoch -eq $session.epoch) 'MCP 复用 CLI 会话'
+    foreach ($attempt in 1..2) {
+        $capture = Invoke-RelaySmokeRpc 'tools/call' @{
+            name = 'capture_window'; arguments = @{ project_root = $project; window_id = 'invalid-window' }
+        }
+        $fault = $capture.structuredContent.error
+        Assert-RelaySmoke ($capture.isError -and $fault.code -eq 'DESKTOP_UNAVAILABLE' -and
+            $fault.message -notmatch '截图线程|尚未结束' -and !$node.HasExited) "无效窗口仅使本次截图失败 $attempt"
+    }
+    Assert-RelaySmoke ((Invoke-RelaySmoke status).project.epoch -eq $session.epoch) '截图失败后保留原会话'
     $blob = [byte[]]::new(3MB + 7)
     [Random]::new(42).NextBytes($blob)
     [IO.File]::WriteAllBytes("$project\动画.bin", $blob)

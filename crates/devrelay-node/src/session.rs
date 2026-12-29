@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use relay_core::config::{Disconnect, Project};
-use relay_core::error::Fault;
+use relay_core::error::{Fault, Stage};
 use relay_core::{Request, new_id};
 use relay_protocol::identity::fingerprint;
 use serde_json::{Value, json};
@@ -460,35 +460,35 @@ impl Node {
 
                 tokio::task::spawn_blocking(move || crate::files::inspect(&project, &request, &cancel)).await?
             },
-            "list_windows" | "get_window_info" | "capture_window" | "capture_screen" => {
+            "list_windows" | "get_window_info" => {
                 let _action = session.enter(r, false, true)?;
 
                 let request = r.clone();
 
                 tokio::task::spawn_blocking(move || {
-                    use relay_core::error::Stage;
                     use relay_windows::desktop;
 
-                    let operation = || -> Result<Value> {
-                        match request.op.as_str() {
-                            "list_windows" => {
-                                let (items, displays) = desktop::list()?;
+                    if request.op == "get_window_info" {
+                        return desktop::info(request.arg("window_id")?);
+                    }
 
-                                let mut page = crate::page::paginate(&request, items)?;
+                    let (items, displays) = desktop::list()?;
+                    let mut page = crate::page::paginate(&request, items)?;
 
-                                page["displays"] = json!(displays);
+                    page["displays"] = json!(displays);
 
-                                Ok(page)
-                            },
-                            "get_window_info" => desktop::info(request.arg("window_id")?),
-                            "capture_window" => desktop::capture(Some(request.arg("window_id")?.into()), None),
-                            _ => desktop::capture(None, request.args["display_id"].as_str().map(str::to_owned)),
-                        }
-                    };
-
-                    operation().stage("DESKTOP_UNAVAILABLE", "desktop")
+                    Ok(page)
                 })
                 .await?
+                .stage("DESKTOP_UNAVAILABLE", "desktop")
+            },
+            "capture_window" | "capture_screen" => {
+                let action = session.enter(r, false, true)?;
+
+                tokio::select! {
+                    result = self.capture.run(r) => result.stage("DESKTOP_UNAVAILABLE", "desktop"),
+                    _ = action.cancel.cancelled() => Err(Fault::new("CANCELLED", "desktop", "已取消截图").into()),
+                }
                 .inspect(|result| {
                     if let Some(error) = result["structuredContent"]["gdi_error"].as_str() {
                         self.log(&format!(
@@ -498,9 +498,7 @@ impl Node {
                     }
                 })
                 .inspect_err(|error| {
-                    if r.op == "capture_window" {
-                        self.log(&format!("{} capture_window {error}", r.id));
-                    }
+                    self.log(&format!("{} {} {error}", r.id, r.op));
                 })
             },
             "heartbeat" => Ok(session.status()),

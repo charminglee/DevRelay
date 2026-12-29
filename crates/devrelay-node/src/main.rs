@@ -2,6 +2,7 @@
 
 mod access;
 mod bridge;
+mod capture;
 mod command;
 mod config;
 mod files;
@@ -185,6 +186,10 @@ async fn run(opts: Options) -> Result<()> {
         if let Err(e) = session.end(&node, "shutdown").await {
             node.log(&format!("{} shutdown: {e}", session.epoch));
         }
+    }
+
+    if let Err(e) = node.capture.shutdown().await {
+        node.log(&format!("capture shutdown: {e:#}"));
     }
 
     if let Some(thread) = tray {

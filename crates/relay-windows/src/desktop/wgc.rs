@@ -1,7 +1,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
@@ -15,7 +15,6 @@ use windows::Win32::Graphics::Direct3D11::{D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::System::WinRT::Direct3D11::CreateDirect3D11DeviceFromDXGIDevice;
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use windows::core::{Interface, factory};
 
 use super::{check_size, encode};
@@ -109,17 +108,8 @@ fn frame(hwnd: HWND) -> Result<(SizeInt32, Vec<u8>)> {
 }
 
 pub(super) fn capture(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<(i32, i32, Vec<u8>)> {
-    unsafe {
-        RoInitialize(RO_INIT_MULTITHREADED)?;
-    }
-
-    let result = frame(HWND(hwnd));
-
-    unsafe {
-        RoUninitialize();
-    }
-
-    let (size, bgra) = result?;
+    // WinRT 错误可能持有 IErrorInfo，在截图线程上读取并释放。
+    let (size, bgra) = frame(HWND(hwnd)).map_err(|e| anyhow!("{e:#}"))?;
 
     let png = encode(size.Width as u32, size.Height as u32, &bgra)?;
 

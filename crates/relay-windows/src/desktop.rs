@@ -1,16 +1,15 @@
 use std::ffi::c_void;
 use std::io;
+use std::marker::PhantomData;
 use std::mem::size_of;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, GetLastError, HWND, LPARAM, RECT, SetLastError};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -465,75 +464,78 @@ fn window_image(
     }
 }
 
-fn capture_once(id: Option<&str>, display: Option<&str>) -> Result<Value> {
-    interactive()?;
-
-    unsafe {
-        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
-
-    let (mut meta, image) = if let Some(id) = id {
-        let (hwnd, mut meta, rect) = capture_target(id)?;
-
-        let bytes = window_image(&mut meta, pixels(rect, Some(hwnd)), || {
-            let (hwnd, _, _) = capture_target(id)?;
-
-            wgc::capture(hwnd)
-        })?;
-
-        lookup(id)?;
-
-        (meta, bytes)
-    } else {
-        let target = displays()?
-            .into_iter()
-            .find(|d| display.map_or(d.primary, |s| s == d.id))
-            .context("未找到指定显示器")?;
-
-        let rect = target.rect;
-
-        let meta = json!({"display_id":target.id,"width":rect.right-rect.left,"height":rect.bottom-rect.top});
-
-        (meta, pixels(rect, None)?)
-    };
-
-    interactive()?;
-
-    meta["captured_ms"] = json!(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis()
-    );
-
-    Ok(
-        json!({"content":[{"type":"image","mimeType":"image/png","data":STANDARD.encode(image)}],"structuredContent":meta,"isError":false}),
-    )
+// windows-rs 会缓存捕获工厂。WinRT 必须在同一线程保持到最后一次捕获结束。
+pub struct Capturer {
+    winrt:   windows::core::Result<()>,
+    _thread: PhantomData<*mut ()>,
 }
 
-pub fn capture(window: Option<String>, screen: Option<String>) -> Result<Value> {
-    static BUSY: AtomicBool = AtomicBool::new(false);
+impl Default for Capturer {
+    fn default() -> Self {
+        unsafe {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
 
-    ensure!(!BUSY.swap(true, Ordering::AcqRel), "上次捕获尚未结束");
-
-    let (send, receive) = mpsc::sync_channel(1);
-
-    let spawn = std::thread::Builder::new().name("capture".into()).spawn(move || {
-        let result = capture_once(window.as_deref(), screen.as_deref());
-
-        BUSY.store(false, Ordering::Release);
-
-        let _ = send.send(result);
-    });
-
-    if let Err(e) = spawn {
-        BUSY.store(false, Ordering::Release);
-
-        return Err(e.into());
+        Self {
+            winrt:   unsafe { RoInitialize(RO_INIT_MULTITHREADED) },
+            _thread: PhantomData,
+        }
     }
+}
 
-    receive
-        .recv_timeout(Duration::from_secs(6))
-        .context("窗口未能及时完成捕获")?
+impl Drop for Capturer {
+    fn drop(&mut self) {
+        if self.winrt.is_ok() {
+            unsafe {
+                RoUninitialize();
+            }
+        }
+    }
+}
+
+impl Capturer {
+    pub fn capture(&self, window: Option<&str>, display: Option<&str>) -> Result<Value> {
+        interactive()?;
+
+        let (mut meta, image) = if let Some(id) = window {
+            let (hwnd, mut meta, rect) = capture_target(id)?;
+
+            let bytes = window_image(&mut meta, pixels(rect, Some(hwnd)), || {
+                let (hwnd, _, _) = capture_target(id)?;
+
+                self.winrt.as_ref().map_err(|e| anyhow!("WinRT 初始化失败: {e}"))?;
+
+                wgc::capture(hwnd)
+            })?;
+
+            lookup(id)?;
+
+            (meta, bytes)
+        } else {
+            let target = displays()?
+                .into_iter()
+                .find(|d| display.map_or(d.primary, |s| s == d.id))
+                .context("未找到指定显示器")?;
+
+            let rect = target.rect;
+
+            let meta = json!({"display_id":target.id,"width":rect.right-rect.left,"height":rect.bottom-rect.top});
+
+            (meta, pixels(rect, None)?)
+        };
+
+        interactive()?;
+
+        meta["captured_ms"] = json!(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis()
+        );
+
+        Ok(
+            json!({"content":[{"type":"image","mimeType":"image/png","data":STANDARD.encode(image)}],"structuredContent":meta,"isError":false}),
+        )
+    }
 }
 
 #[cfg(test)]
