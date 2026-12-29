@@ -2,11 +2,11 @@
 
 [返回技术架构](技术架构.md) · [配置与同步](配置与同步.md) · [通信协议与会话](通信协议与会话.md)
 
-本页对应 v0.2.0 的命令与 27 个 MCP 工具。台式机既有的本地终端和游戏 MCP 保持原样。接入步骤和实测覆盖见[快速入门](../README.md)与[联测记录](联测记录.md)。
+本页对应 v0.2.0 的命令与 30 个 MCP 工具。台式机既有的本地终端和游戏 MCP 保持原样。接入步骤和实测覆盖见[快速入门](../README.md)与[联测记录](联测记录.md)。
 
 ## 1. CLI
 
-所有命令示例在台式机的 pwsh 中输入，假定 `devrelay` 已加入 PATH。用 `devrelay --version` 检查本地 CLI 版本。项目命令默认从当前目录向上查找 `devrelay.toml`，也可在子命令前传 `--project <绝对目录>`。设备命令用 `--device <别名>` 指定，未传时取生效配置。运行中的项目不允许通过参数临时换机。`run`、普通 `sync`、`upload`、`download`、`observe` 和除 `tools servers` 外的游戏工具命令要求存在活动项目，未开始时返回 `NO_ACTIVE_TEST`。
+所有命令示例在台式机的 pwsh 中输入，假定 `devrelay` 已加入 PATH。用 `devrelay --version` 检查本地 CLI 版本。项目命令默认从当前目录向上查找 `devrelay.toml`，也可在子命令前传 `--project <绝对目录>`。设备命令用 `--device <别名>` 指定，未传时取生效配置。运行中的项目不允许通过参数临时换机。`run`、普通 `sync`、`upload`、`download`、`observe`、`record` 和除 `tools servers` 外的游戏工具命令要求存在活动项目，未开始时返回 `NO_ACTIVE_TEST`。
 
 | 命令 | 输入及含义 | 成功时返回 |
 | --- | --- | --- |
@@ -27,6 +27,9 @@
 | `devrelay tools describe 服务名 工具名` | 查询下游工具定义 | 真实 Schema 和说明 |
 | `devrelay tools call 服务名 工具名 [--args JSON] [--stdin] [--wait] [--timeout 秒]` | 调用下游工具，按需同步等待结果 | 下游 MCP 的原始结果对象 |
 | `devrelay observe 工具名 [--args JSON] [--stdin]` | 直接调用 DevRelay 文件、日志或窗口观察工具 | 对应的只读结果 |
+| `devrelay record start 目标 [--fps 帧率] [--duration-s 秒]` | 目标选 `--window-id 标识`、`--display-id 标识` 或 `--primary` | 收到首帧后返回 `recording_id`、尺寸、帧率与远端路径 |
+| `devrelay record status` | 查询本会话当前或最近一次录屏 | 状态、帧数、录制耗时及停止原因 |
+| `devrelay record stop [--recording-id 标识]` | 提前结束并等待 MP4 保存 | 停止结果、`remote_path` 和字节数 |
 | `devrelay stop [--if-epoch 代次] [--if-idle]` | 无条件时停止整个项目，也可指定停止条件 | 关闭原因、清理结果、是否已停止 |
 | `devrelay mcp` | 在本机提供 stdio MCP Server 给 Magpie | stdout 仅协议消息 |
 | `devrelay update-node [--package 路径]` | 默认读取控制端同目录的 `DevRelayNode.exe`。可指定独立 EXE 或所在目录，也兼容旧版 ZIP 和 JSON 清单 | 更新前后版本、检查结果与回滚状态 |
@@ -53,6 +56,16 @@ if ($session.reused -eq $false) {
     devrelay --json status
 }
 ```
+
+### 录屏与下载
+
+截图和录屏均使用 `windows-capture`。在笔记本的交互式桌面上运行 Node，并确保系统支持 Windows Graphics Capture 和所需的媒体编码器。仅按授权选择窗口或显示器，`observe list_windows` 会返回窗口的 `window_id` 和显示器的 `display_id`。指定窗口失效时不会改录桌面。
+
+录屏从就绪会话启动，不另行触发镜像。默认 15 帧/秒、60 秒自动停止，帧率范围 1–30，时长范围 1–600 秒，实际采集帧数受画面更新与机器负载影响。每台 Node 同时只处理一次截图或录屏，忙碌时返回 `BUSY`。录制期间可执行测试命令和游戏工具。录屏会阻止空闲回收和 `stop --if-idle`，直接结束项目会同时停止录制。
+
+状态依次为 `idle`、`starting`、`recording`、`stopped`，失败时为 `failed`。用启动时的 `recording_id` 停止，传错标识会返回 `STALE_RECORDING`，重复停止同一段录屏会返回已保存的结果。同步受阻时仍可查询或停止。手动停止、达到时长和目标失效的 `reason` 分别为 `stop`、`duration` 和 `source_lost`。窗口关闭、最小化或尺寸变化时会尝试保留已录部分，请检查 `warning`。
+
+视频以无声 H.264 MP4 保存在笔记本工作目录的 `.tmp/recording-<标识>.mp4`，该目录应在同步映射外。等待 `state=stopped` 后，在就绪会话内用 `devrelay download <remote_path>` 或 MCP `download_file` 取回。视频保留在笔记本上，按需清理。示例见[录制测试窗口](../README.md#录制测试窗口)。
 
 ### 下游工具直调与同步等待
 
@@ -189,6 +202,9 @@ Magpie 只增加一个启动命令 `devrelay mcp`。台式机前端是 MCP Serve
 | `list_windows` | 无 | 当前登录用户桌面的可见顶层窗口、窗口标识、标题、PID |
 | `get_window_info` | `window_id: string` | 标题、PID、进程名、位置、尺寸、最小化和响应状态 |
 | `capture_window` | `window_id: string` | 指定窗口图片或明确的捕获失败原因 |
+| `start_recording` | `window_id` 与 `display_id` 二选一，主屏用 `display_id="primary"`，可选整数 `fps` 和 `duration_s` | 在笔记本后台录制，返回 `recording_id` |
+| `recording_status` | 无 | 当前会话的录屏状态、`frames`、`duration_ms`，结束后可查结果 |
+| `stop_recording` | `recording_id?: string` | 结束录屏，成功后返回 `remote_path` 和 `bytes` |
 
 `run`、`call_tool` 以及需要首次启动项目级服务的工具发现操作必须先等待同步。同一批并发请求可复用已确认的同步结果。已缓存的只读描述、远程文件读取、系统状态与观察工具不经同步，便于排查阻塞。配对、撤销、更新由 CLI 或 Node 设置操作，不隐式挂在测试开始阶段。
 
@@ -253,7 +269,7 @@ foreach ($entry in $batch.results) {
 1. **MCP 保真**。先尝试保留工具的 `content`、`structuredContent`、`isError`、`_meta` 和图片 MIME 类型。外层 `call_tool` 不声明与各下游输出冲突的固定输出 Schema。接入层元数据使用独立命名空间，不改下游正文。不能保真的内容明确报不兼容，不静默丢弃图片或伪造成功。
 2. **失败分层**。协议格式错误按 MCP 协议返回。DevRelay 同步或执行故障用 `isError=true` 和统一错误对象。下游工具业务失败按原结果透传。`run` 的非零退出码保留在结果内，标为工具执行失败并与网络中断区分。工具发来 `pending`、`partial` 或弹窗信息仍需按下游语义处理。
 3. **输出大小**。MCP 命令默认各保留最后 256 KiB，标明截断、接收字节数和编码错误，完整长日志建议由项目落在镜像外，再用 `search_content` 和 `read_file` 定位。文件单次文本上限 256 KiB，图片原始字节上限 8 MiB。留意 `next_line` 和 `truncated`。聚合结果另有 32 MiB 限制，Magpie 与上游客户端可能另设上限。
-4. **文件与窗口**。文件和日志诊断默认使用 `path_origin="remote"`，接受笔记本盘符绝对路径或相对远程工作目录的路径。明确传 `path_origin="local"` 时须给出台式机上能命中映射的绝对路径。批量读取按子项设置来源，`verify` 的 `path` 始终为远程绝对目录。文本默认根据 BOM 判断编码，没有 BOM 时用 UTF-8，可显式传 `encoding="GBK"` 等编码。递归搜索跳过链接。窗口标识绑定本次登录桌面和进程身份，复用或过期时报错。只在用户允许的范围内观察，默认优先游戏工具，现有 Computer Use 授权约定仍然有效，不持续采集、抢焦点、操作输入或写入剪贴板。
+4. **文件与窗口**。文件和日志诊断默认使用 `path_origin="remote"`，接受笔记本盘符绝对路径或相对远程工作目录的路径。明确传 `path_origin="local"` 时须给出台式机上能命中映射的绝对路径。批量读取按子项设置来源，`verify` 的 `path` 始终为远程绝对目录。文本默认根据 BOM 判断编码，没有 BOM 时用 UTF-8，可显式传 `encoding="GBK"` 等编码。递归搜索跳过链接。窗口标识绑定本次登录桌面和进程身份，复用或过期时报错。只在用户允许的范围内观察，默认优先游戏工具，现有 Computer Use 授权约定仍然有效，只有显式录屏会持续采集。观察和录屏都不抢焦点、操作输入或写入剪贴板。
 5. **系统状态**。按需返回设备名、地址、往返延迟、CPU、内存、各 GPU 利用率、显存、项目盘剩余空间、电源及活动项目数。单位为毫秒、字节和百分比，附采样时间。驱动不支持则返回空值和原因，不以零代替。无历史采样服务。
 
 ### 下游服务生命周期

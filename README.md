@@ -88,6 +88,21 @@ try {
 
 会话就绪后，用 `devrelay upload .tmp/tracks.npz` 发送临时输入，用 `devrelay download .tmp/result.json` 取回测试结果。省略目标时写入接收端项目的 `.tmp`，保留源文件名。MCP 对应 `upload_file` 和 `download_file`。两端均需支持单文件传输。详见[参数与覆盖规则](docs/CLI与MCP接口.md#单次收发项目文件)。
 
+### 录制测试窗口
+
+在已就绪的项目中，先确认用户授权录制的目标。用 `& $dr observe list_windows` 查询窗口标识，按需启动录制。下面的命令在 30 秒后自动停止，也可以在复现问题后提前停止。
+
+```powershell
+$clip = & $dr --json record start --window-id '替换为窗口标识' --duration-s 30 | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '录屏启动失败' }
+# 在这里复现问题
+& $dr record status
+$video = & $dr --json record stop --recording-id $clip.recording_id | ConvertFrom-Json
+if ($video.state -eq 'stopped') { & $dr download $video.remote_path }
+```
+
+录屏使用 `windows-capture` 生成无声 H.264 MP4。下载后文件位于台式机项目的 `.tmp`。显示器选择、帧率及 MCP 调用见[录屏接口](docs/CLI与MCP接口.md#录屏与下载)。
+
 ### 在终端复查一次测试
 
 在已开始的项目中，可以从 CLI 查询与 MCP 相同的下游工具。先用 `tools servers` 查看实际服务名，再以返回的 Schema 为准构造参数。示例中的服务名和日志路径需要按项目调整。

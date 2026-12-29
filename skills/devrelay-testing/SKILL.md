@@ -21,6 +21,7 @@ description: 仅当用户明确要求把这次测试放到笔记本、通过 Dev
 - 保存后可以直接执行。DevRelay 等待本批同步完成。必要时手动 `sync`。核对磁盘文件和游戏中实际加载的版本，不能仅凭批次号判定热更成功。
 - 就绪会话内单次收发临时输入和结果，优先用 `upload_file(project_root, local_path, remote_path?)` 或 `download_file(project_root, remote_path, local_path?)`。省略目标写入接收端项目的 `.tmp/`。目标须在同步映射外。确认替换时才传 `overwrite=true`，核对 `verified`、`bytes`、`skipped`。工具缺失时检查两端版本和 MCP 工具列表，避免手工分段传十六进制内容。
 - 文件工具默认使用笔记本路径。传台式机路径时同时传 `path_origin="local"`。先用 `search_content` 按字面值找线索，再用 `read_file` 按行读上下文。结果未完时继续 `next_line` 或 `next_cursor`。窗口与截图只在获得对应授权后使用。
+- 仅在明确授权的范围内录屏。用 `start_recording` 指定一个 `window_id` 或 `display_id` 及所需 `duration_s`。保存 `recording_id`，用 `recording_status` 查看进度。结束或取消时用原标识调用 `stop_recording`，核对 `state`、`reason` 和 `warning`。需要视频时在就绪会话内用 `download_file` 取回 `remote_path`。窗口失效时禁止扩大到桌面。
 - 遇到 `SYNC_BLOCKED`，看具体路径、占用、排除与权限。受阻期间仍可读取日志。连接失败先重连再查状态。遇到 `OUTCOME_UNKNOWN`，先查远端日志、游戏状态或可观测副作用，不能盲目补发。区分协议失败、业务 `isError`、`pending` 和实际断言失败。
 
 ## 游戏验证
