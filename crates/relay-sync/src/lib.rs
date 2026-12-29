@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-pub use fs::read_source;
+pub use fs::{pin, read_source};
 pub use index::{Counts, Index};
 use relay_core::config::{Project, key, under};
 pub use scan::{Entry, Manifest, Tree, source};

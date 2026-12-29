@@ -95,6 +95,9 @@ enum Command {
         #[command(flatten)]
         input: JsonInput,
     },
+    /// 仅获录屏授权后，在笔记本录制指定窗口或显示器
+    #[command(subcommand)]
+    Record(Record),
     /// 在笔记本工作目录同步运行程序
     Run {
         #[arg(long, value_name = "秒")]
@@ -118,6 +121,32 @@ enum Command {
     },
     #[command(hide = true)]
     Daemon,
+}
+
+#[derive(Subcommand)]
+
+enum Record {
+    /// 在后台录制无声 MP4，达到时长后自动停止
+    #[command(group(clap::ArgGroup::new("target").required(true).args(["window_id", "display_id", "primary"])))]
+    Start {
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new(), help = "list_windows 返回的窗口标识")]
+        window_id:  Option<String>,
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new(), help = "list_windows 返回的显示器标识")]
+        display_id: Option<String>,
+        #[arg(long, help = "录制主屏幕")]
+        primary:    bool,
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=30), help = "每秒 1 至 30 帧，默认 15 帧")]
+        fps:        Option<u32>,
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=600), help = "录制 1 至 600 秒，默认 60 秒")]
+        duration_s: Option<u32>,
+    },
+    /// 查看当前录屏进度或最近一次录屏结果
+    Status,
+    /// 停止录屏并保存，可用 download 下载返回的 remote_path
+    Stop {
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new(), help = "仅停止指定的录屏")]
+        recording_id: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -330,6 +359,41 @@ impl Args {
             },
             Command::Tools(tools) => tools.request()?,
             Command::Observe { tool, input } => Request::new(tool, input.parse(io::stdin().lock())?),
+            Command::Record(Record::Start {
+                window_id,
+                display_id,
+                primary,
+                fps,
+                duration_s,
+            }) => {
+                let mut args = if *primary {
+                    json!({"display_id":"primary"})
+                } else if let Some(id) = window_id {
+                    json!({"window_id":id})
+                } else {
+                    json!({"display_id":display_id})
+                };
+
+                if let Some(fps) = fps {
+                    args["fps"] = json!(fps);
+                }
+
+                if let Some(seconds) = duration_s {
+                    args["duration_s"] = json!(seconds);
+                }
+
+                Request::new("start_recording", args)
+            },
+            Command::Record(Record::Status) => Request::new("recording_status", json!({})),
+            Command::Record(Record::Stop { recording_id }) => {
+                let mut args = json!({});
+
+                if let Some(id) = recording_id {
+                    args["recording_id"] = json!(id);
+                }
+
+                Request::new("stop_recording", args)
+            },
             Command::Run {
                 timeout,
                 command,

@@ -678,8 +678,10 @@ impl Controller {
                 Ok(v["result"].take())
             },
             Err(e)
-                if matches!(r.op.as_str(), "run" | "call_tool")
-                    && e.downcast_ref::<Fault>().is_some_and(|f| f.code == "OUTCOME_UNKNOWN") =>
+                if matches!(
+                    r.op.as_str(),
+                    "run" | "call_tool" | "start_recording" | "stop_recording"
+                ) && e.downcast_ref::<Fault>().is_some_and(|f| f.code == "OUTCOME_UNKNOWN") =>
             {
                 let inspect = Request::new("inspect", json!({"target":r.id}));
 

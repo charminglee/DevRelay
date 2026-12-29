@@ -69,11 +69,44 @@ fn file_transfer_schemas_require_the_correct_source_and_boolean_overwrite() {
 }
 
 #[test]
+fn recording_schemas_require_an_explicit_target_and_bounded_settings() {
+    let tools = catalog().unwrap();
+    let start = &tools["start_recording"].validator;
+    let mut args = json!({"project_root":"E:/project"});
+    assert!(!start.is_valid(&args));
+    assert!(tools["recording_status"].validator.is_valid(&args));
+    assert!(tools["stop_recording"].validator.is_valid(&args));
+
+    args["display_id"] = json!("primary");
+    assert!(start.is_valid(&args));
+    args["window_id"] = json!("window");
+    assert!(!start.is_valid(&args));
+    args.as_object_mut().unwrap().remove("display_id");
+    args["duration_s"] = json!(1);
+    args["fps"] = json!(1);
+    assert!(start.is_valid(&args));
+    args["duration_s"] = json!(0);
+    assert!(!start.is_valid(&args));
+    args["duration_s"] = json!(600);
+    args["fps"] = json!(31);
+    assert!(!start.is_valid(&args));
+
+    for (op, read_only) in [
+        ("start_recording", false),
+        ("recording_status", true),
+        ("stop_recording", false),
+    ] {
+        let tool = serde_json::to_value(&tools[op].tool).unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], read_only);
+    }
+}
+
+#[test]
 
 fn conditional_stop_cannot_be_mistaken_for_plain_stop() {
     let tools = catalog().unwrap();
 
-    assert_eq!(tools.len(), 27);
+    assert_eq!(tools.len(), 30);
 
     assert!(
         !tools["verify"]

@@ -205,7 +205,17 @@ impl Node {
 
         let mutating = matches!(
             req.op.as_str(),
-            "begin" | "ready" | "run" | "call_tool" | "stop" | "stop_if" | "sync" | "update" | "upload_file"
+            "begin"
+                | "ready"
+                | "run"
+                | "call_tool"
+                | "stop"
+                | "stop_if"
+                | "sync"
+                | "update"
+                | "upload_file"
+                | "start_recording"
+                | "stop_recording"
         );
 
         if mutating {

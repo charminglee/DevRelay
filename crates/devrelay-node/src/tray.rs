@@ -290,11 +290,15 @@ impl Panel<'_> {
             .map(|s| {
                 let st = s.status();
 
-                let phase = if st["disconnected"] == true {
+                let mut phase = if st["disconnected"] == true {
                     "失联".to_owned()
                 } else {
                     st["state"].as_str().unwrap_or("unknown").to_owned()
                 };
+
+                if st["recording"] == true {
+                    phase.push_str(" · 录屏中");
+                }
 
                 let peer_label = self
                     .peers

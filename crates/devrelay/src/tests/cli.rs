@@ -121,6 +121,48 @@ fn observation_accepts_only_read_only_tools_and_valid_inputs() {
 }
 
 #[test]
+fn recording_requires_one_target_and_keeps_the_stop_guard() {
+    let start = request(&[
+        "record",
+        "start",
+        "--window-id",
+        "window",
+        "--fps",
+        "30",
+        "--duration-s",
+        "600",
+    ]);
+    assert_eq!(start.op, "start_recording");
+    assert_eq!(start.args, json!({"window_id":"window","fps":30,"duration_s":600}));
+    assert_eq!(
+        request(&["record", "start", "--display-id", "screen"]).args,
+        json!({"display_id":"screen"})
+    );
+    assert_eq!(
+        request(&["record", "start", "--primary"]).args,
+        json!({"display_id":"primary"})
+    );
+    assert_eq!(request(&["record", "status"]).op, "recording_status");
+    let stop = request(&["record", "stop", "--recording-id", "one"]);
+    assert_eq!(stop.op, "stop_recording");
+    assert_eq!(stop.args, json!({"recording_id":"one"}));
+    assert_eq!(request(&["record", "stop"]).args, json!({}));
+
+    for bad in [
+        vec![],
+        vec!["--window-id", ""],
+        vec!["--window-id", "window", "--primary"],
+        vec!["--window-id", "window", "--display-id", "screen"],
+        vec!["--primary", "--fps", "0"],
+        vec!["--primary", "--duration-s", "601"],
+    ] {
+        assert!(Args::try_parse_from(["devrelay", "record", "start"].into_iter().chain(bad)).is_err());
+    }
+    assert!(Args::try_parse_from(["devrelay", "record", "stop", "--recording-id", ""]).is_err());
+    assert!(Args::try_parse_from(["devrelay", "observe", "start_recording"]).is_err());
+}
+
+#[test]
 
 fn stop_with_conditions_does_not_fall_back_to_unconditional_stop() {
     assert_eq!(request(&["stop"]).op, "stop");

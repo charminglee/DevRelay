@@ -1,26 +1,22 @@
-use std::ffi::c_void;
 use std::io;
-use std::marker::PhantomData;
 use std::mem::size_of;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, GetLastError, HWND, LPARAM, RECT, SetLastError};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::StationsAndDesktops::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-mod wgc;
+pub use self::capture::{capture, record};
+
+mod capture;
 
 fn session(pid: u32) -> Result<u32> {
     let mut id = 0;
@@ -189,6 +185,7 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> i32 {
 }
 
 struct Display {
+    handle:  HMONITOR,
     id:      String,
     rect:    RECT,
     primary: bool,
@@ -201,6 +198,7 @@ unsafe extern "system" fn collect_display(h: HMONITOR, _: HDC, _: *mut RECT, dat
 
     if unsafe { GetMonitorInfoW(h, &mut m.monitorInfo) } != 0 {
         let d = Display {
+            handle:  h,
             id:      String::from_utf16_lossy(&m.szDevice).trim_end_matches('\0').into(),
             rect:    m.monitorInfo.rcMonitor,
             primary: m.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
@@ -265,7 +263,12 @@ fn lookup(id: &str) -> Result<(HWND, Value, RECT)> {
 
     let hwnd = usize::from_str_radix(raw, 16)? as HWND;
 
-    let (v, rect) = window(hwnd)?;
+    let old = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let result = window(hwnd);
+    unsafe {
+        SetThreadDpiAwarenessContext(old);
+    }
+    let (v, rect) = result?;
 
     ensure!(v["window_id"] == id, "窗口标识已过期，请重新列出窗口");
 
@@ -274,64 +277,7 @@ fn lookup(id: &str) -> Result<(HWND, Value, RECT)> {
 
 pub fn info(id: &str) -> Result<Value> {
     interactive()?;
-
-    let old = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-
-    let out = lookup(id);
-
-    unsafe {
-        SetThreadDpiAwarenessContext(old);
-    }
-
-    Ok(out?.1)
-}
-
-fn encode(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>> {
-    let mut rgb = Vec::with_capacity(bgra.len() / 4 * 3);
-
-    let mut nonblack = false;
-
-    for pixel in bgra.as_chunks::<4>().0 {
-        nonblack |= pixel[..3].iter().any(|c| *c > 0);
-
-        rgb.extend([pixel[2], pixel[1], pixel[0]]);
-    }
-
-    ensure!(nonblack, "图像为全黑，窗口可能受保护或使用不支持的渲染方式");
-
-    let mut bytes = Vec::new();
-
-    let mut encoder = png::Encoder::new(&mut bytes, width, height);
-
-    encoder.set_color(png::ColorType::Rgb);
-
-    encoder.set_depth(png::BitDepth::Eight);
-
-    encoder.set_compression(png::Compression::Fast);
-
-    encoder.write_header()?.write_image_data(&rgb)?;
-
-    ensure!(bytes.len() <= 8 * 1024 * 1024, "PNG 超过 8 MiB，请选择较小窗口");
-
-    Ok(bytes)
-}
-
-fn print_window(call: impl FnOnce() -> i32) -> Result<()> {
-    unsafe {
-        SetLastError(0);
-    }
-
-    if call() != 0 {
-        return Ok(());
-    }
-
-    let code = unsafe { GetLastError() };
-
-    if code == 0 {
-        bail!("PrintWindow 失败，GetLastError=0，系统未提供扩展错误信息");
-    }
-
-    bail!("PrintWindow 失败，GetLastError={code}，错误码仅供诊断，无法据此确定原因")
+    Ok(lookup(id)?.1)
 }
 
 fn check_size(w: i32, h: i32) -> Result<()> {
@@ -343,79 +289,7 @@ fn check_size(w: i32, h: i32) -> Result<()> {
     Ok(())
 }
 
-fn pixels(rect: RECT, window: Option<HWND>) -> Result<Vec<u8>> {
-    let w = rect.right - rect.left;
-
-    let h = rect.bottom - rect.top;
-
-    check_size(w, h)?;
-
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-
-    let mut data: *mut c_void = null_mut();
-
-    // DIB 在恢复旧对象并删除位图前有效。窗口捕获失败时不回退到屏幕区域。
-    unsafe {
-        let screen = GetDC(null_mut());
-
-        ensure!(!screen.is_null(), "桌面不可用");
-
-        let dc = CreateCompatibleDC(screen);
-
-        let bmp = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &mut data, null_mut(), 0);
-
-        let result = (|| {
-            ensure!(!dc.is_null() && !bmp.is_null() && !data.is_null(), "无法分配图像缓冲区");
-
-            let old = SelectObject(dc, bmp);
-
-            ensure!(!old.is_null(), "选择图像缓冲区失败");
-
-            let capture = if let Some(hwnd) = window {
-                print_window(|| PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT))
-            } else if BitBlt(dc, 0, 0, w, h, screen, rect.left, rect.top, SRCCOPY | CAPTUREBLT) == 0 {
-                Err(anyhow!("捕获失败，请核实窗口权限和桌面状态"))
-            } else {
-                Ok(())
-            };
-
-            GdiFlush();
-
-            SelectObject(dc, old);
-
-            capture?;
-
-            let bytes = std::slice::from_raw_parts(data.cast(), w as usize * h as usize * 4);
-
-            encode(w as u32, h as u32, bytes)
-        })();
-
-        if !bmp.is_null() {
-            DeleteObject(bmp);
-        }
-
-        if !dc.is_null() {
-            DeleteDC(dc);
-        }
-
-        ReleaseDC(null_mut(), screen);
-
-        result
-    }
-}
-
-fn capture_target(id: &str) -> Result<(HWND, Value, RECT)> {
+fn capture_target(id: &str) -> Result<(HWND, Value)> {
     let (hwnd, meta, rect) = lookup(id)?;
 
     ensure!(
@@ -433,109 +307,7 @@ fn capture_target(id: &str) -> Result<(HWND, Value, RECT)> {
 
     check_size(rect.right - rect.left, rect.bottom - rect.top)?;
 
-    Ok((hwnd, meta, rect))
-}
-
-fn window_image(
-    meta: &mut Value,
-    gdi: Result<Vec<u8>>,
-    graphics_capture: impl FnOnce() -> Result<(i32, i32, Vec<u8>)>,
-) -> Result<Vec<u8>> {
-    match gdi {
-        Ok(bytes) => {
-            meta["capture_method"] = json!("PrintWindow");
-
-            Ok(bytes)
-        },
-        Err(error) => {
-            let (width, height, bytes) =
-                graphics_capture().with_context(|| format!("{error:#}，Windows Graphics Capture 也未能捕获该窗口"))?;
-
-            meta["capture_method"] = json!("Windows.Graphics.Capture");
-
-            meta["gdi_error"] = json!(format!("{error:#}"));
-
-            meta["width"] = json!(width);
-
-            meta["height"] = json!(height);
-
-            Ok(bytes)
-        },
-    }
-}
-
-// windows-rs 会缓存捕获工厂。WinRT 必须在同一线程保持到最后一次捕获结束。
-pub struct Capturer {
-    winrt:   windows::core::Result<()>,
-    _thread: PhantomData<*mut ()>,
-}
-
-impl Default for Capturer {
-    fn default() -> Self {
-        unsafe {
-            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        }
-
-        Self {
-            winrt:   unsafe { RoInitialize(RO_INIT_MULTITHREADED) },
-            _thread: PhantomData,
-        }
-    }
-}
-
-impl Drop for Capturer {
-    fn drop(&mut self) {
-        if self.winrt.is_ok() {
-            unsafe {
-                RoUninitialize();
-            }
-        }
-    }
-}
-
-impl Capturer {
-    pub fn capture(&self, window: Option<&str>, display: Option<&str>) -> Result<Value> {
-        interactive()?;
-
-        let (mut meta, image) = if let Some(id) = window {
-            let (hwnd, mut meta, rect) = capture_target(id)?;
-
-            let bytes = window_image(&mut meta, pixels(rect, Some(hwnd)), || {
-                let (hwnd, _, _) = capture_target(id)?;
-
-                self.winrt.as_ref().map_err(|e| anyhow!("WinRT 初始化失败: {e}"))?;
-
-                wgc::capture(hwnd)
-            })?;
-
-            lookup(id)?;
-
-            (meta, bytes)
-        } else {
-            let target = displays()?
-                .into_iter()
-                .find(|d| display.map_or(d.primary, |s| s == d.id))
-                .context("未找到指定显示器")?;
-
-            let rect = target.rect;
-
-            let meta = json!({"display_id":target.id,"width":rect.right-rect.left,"height":rect.bottom-rect.top});
-
-            (meta, pixels(rect, None)?)
-        };
-
-        interactive()?;
-
-        meta["captured_ms"] = json!(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_millis()
-        );
-
-        Ok(
-            json!({"content":[{"type":"image","mimeType":"image/png","data":STANDARD.encode(image)}],"structuredContent":meta,"isError":false}),
-        )
-    }
+    Ok((hwnd, meta))
 }
 
 #[cfg(test)]

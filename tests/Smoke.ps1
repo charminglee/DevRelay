@@ -1,7 +1,9 @@
 #Requires -Version 7.4
 param(
     [ValidateSet('debug', 'release')]
-    [string]$Build = 'debug'
+    [string]$Build = 'debug',
+    [ValidateNotNullOrEmpty()]
+    [string]$FixtureWindowId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -146,18 +148,36 @@ exclude = ["cache/"]
     }
     Invoke-RelaySmokeRpc 'notifications/initialized' @{}
     $tools = (Invoke-RelaySmokeRpc 'tools/list' @{}).tools.name
-    Assert-RelaySmoke ($tools.Count -eq 27 -and $tools -contains 'upload_file' -and $tools -contains 'download_file' -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
+    Assert-RelaySmoke ($tools.Count -eq 30 -and $tools -contains 'upload_file' -and $tools -contains 'download_file' -and
+        $tools -contains 'call_tool' -and $tools -contains 'start_recording' -and $tools -contains 'stop_recording' -and
+        $tools -contains 'recording_status') 'MCP 入口与工具清单'
     $begin = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'begin_test'; arguments = @{ project_root = $project } }
     Assert-RelaySmoke ($begin.structuredContent.reused -and $begin.structuredContent.epoch -eq $session.epoch) 'MCP 复用 CLI 会话'
+    $recording = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'recording_status'; arguments = @{ project_root = $project } }
+    Assert-RelaySmoke ($recording.structuredContent.state -eq 'idle' -and
+        (Invoke-RelaySmoke record status).state -eq 'idle') 'CLI 和 MCP 查询初始录屏状态'
     foreach ($attempt in 1..2) {
         $capture = Invoke-RelaySmokeRpc 'tools/call' @{
             name = 'capture_window'; arguments = @{ project_root = $project; window_id = 'invalid-window' }
         }
         $fault = $capture.structuredContent.error
-        Assert-RelaySmoke ($capture.isError -and $fault.code -eq 'DESKTOP_UNAVAILABLE' -and
-            $fault.message -notmatch '截图线程|尚未结束' -and !$node.HasExited) "无效窗口仅使本次截图失败 $attempt"
+        Assert-RelaySmoke ($capture.isError -and $fault.code -eq 'DESKTOP_UNAVAILABLE' -and !$node.HasExited) "无效窗口仅使本次截图失败 $attempt"
     }
     Assert-RelaySmoke ((Invoke-RelaySmoke status).project.epoch -eq $session.epoch) '截图失败后保留原会话'
+    if ($FixtureWindowId) {
+        foreach ($attempt in 1..2) {
+            # 连拍无法覆盖捕获结束一段时间后系统卸载 WinRT 实现的情况。
+            if ($attempt -eq 2) { Start-Sleep -Seconds 60 }
+            $capture = Invoke-RelaySmokeRpc 'tools/call' @{
+                name = 'capture_window'; arguments = @{ project_root = $project; window_id = $FixtureWindowId }
+            }
+            Assert-RelaySmoke (!$capture.isError -and !$node.HasExited -and
+                $capture.structuredContent.window_id -ceq $FixtureWindowId -and
+                $capture.content[0].mimeType -eq 'image/png' -and $capture.content[0].data.Length -gt 0
+            ) "间隔一分钟捕获临时窗口 $attempt"
+        }
+        Assert-RelaySmoke ((Invoke-RelaySmoke status).project.epoch -eq $session.epoch) '间隔截图后原会话仍可用'
+    }
     $blob = [byte[]]::new(3MB + 7)
     [Random]::new(42).NextBytes($blob)
     [IO.File]::WriteAllBytes("$project\动画.bin", $blob)
@@ -321,6 +341,8 @@ after_test = "cleanup.ps1"
 "@
     $closed = & $cli --json --project $project upload empty | ConvertFrom-Json
     Assert-RelaySmoke ($LASTEXITCODE -eq 4 -and $closed.error.code -eq 'NO_ACTIVE_TEST') '无活动会话时禁止传输'
+    $closed = & $cli --json --project $project record start --window-id invalid-window | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 4 -and $closed.error.code -eq 'NO_ACTIVE_TEST') '录屏不会自动开启项目会话'
     $hooks = Get-Content -LiteralPath "$project\devrelay.toml" -Raw
     Set-Content -LiteralPath "$project\devrelay.toml" -Value ($hooks.Split('[hooks]')[0])
     $null = Invoke-RelaySmoke start

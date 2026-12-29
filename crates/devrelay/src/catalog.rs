@@ -42,6 +42,8 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                     "type":"array","minItems":1,"maxItems":16,"items":{"oneOf":reads}
                 }),
                 "timeout_s" if name == "call_tool" => json!({"type":"integer","minimum":1,"maximum":3600}),
+                "fps" => json!({"type":"integer","minimum":1,"maximum":30,"default":15}),
+                "duration_s" => json!({"type":"integer","minimum":1,"maximum":600,"default":60}),
                 "overwrite" => json!({"type":"boolean","default":false,"description":"允许替换内容不同的目标文件"}),
                 "dry_run" | "map_paths" | "if_idle" | "wait" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
@@ -80,7 +82,11 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
             field("path_origin?");
         }
 
-        let schema = json!({"type":"object","properties":props,"required":required,"additionalProperties":false});
+        let mut schema = json!({"type":"object","properties":props,"required":required,"additionalProperties":false});
+
+        if name == "start_recording" {
+            schema["oneOf"] = json!([{"required":["window_id"]},{"required":["display_id"]}]);
+        }
 
         if matches!(
             name,
@@ -120,6 +126,7 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                 | "get_window_info"
                 | "capture_window"
                 | "capture_screen"
+                | "recording_status"
         );
 
         let tool = Tool::new(name, description, schema.as_object().unwrap().clone())
@@ -272,6 +279,24 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
         "capture_screen",
         "仅获授权后截取一次指定显示器，默认主屏幕。",
         &["display_id?"],
+    )?;
+
+    add(
+        "start_recording",
+        "仅在用户明确授权录屏后使用。指定 window_id 或 display_id，主屏用 primary。后台录制无声 MP4，默认 15 帧/秒，60 秒后自动停止。",
+        &["window_id?", "display_id?", "fps?", "duration_s?"],
+    )?;
+
+    add(
+        "recording_status",
+        "查询当前会话的录屏进度或最近一次录屏结果。录制结束后可用 download_file 下载 remote_path。",
+        &[],
+    )?;
+
+    add(
+        "stop_recording",
+        "停止当前会话的录屏并保存 MP4。建议传入开始时返回的 recording_id 防止误停。用 download_file 下载 remote_path。",
+        &["recording_id?"],
     )?;
 
     Ok(tools)

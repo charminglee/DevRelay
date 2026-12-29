@@ -114,3 +114,89 @@ fn idle_stop_checks_and_closes_under_the_entry_lock() {
 
     assert!(session.enter(&req, false, true).is_err());
 }
+
+#[test]
+fn recording_prevents_idle_stop_without_overriding_disconnect_policy() {
+    let session = sample(Disconnect::Immediate);
+    {
+        let mut state = session.state.lock().unwrap();
+        state.phase = Phase::Ready;
+        state.active = Instant::now() - Duration::from_secs(2000);
+    }
+    let (_signal, progress) = session.recording.simulate();
+    assert_eq!(session.status()["recording"], true);
+    assert_eq!(session.expiry(Instant::now()), None);
+    assert!(session.begin_stop("stop", true).is_err());
+    assert_eq!(
+        session.expiry(Instant::now() + Duration::from_secs(16)),
+        Some("disconnected")
+    );
+    progress.send_modify(|v| v["state"] = json!("stopped"));
+    assert_eq!(session.status()["recording"], false);
+    assert!(session.begin_stop("stop", true).unwrap());
+}
+
+#[tokio::test]
+async fn blocked_session_allows_recording_status_and_stop_but_rejects_start() -> Result<()> {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.tmp")
+        .join(new_id());
+    std::fs::create_dir_all(&home)?;
+    let node = Node::new(home.clone(), new_id())?;
+    let s = Arc::new(sample(Disconnect::Timeout));
+    s.state.lock().unwrap().phase = Phase::Blocked;
+    node.sessions
+        .lock()
+        .unwrap()
+        .insert((s.peer.clone(), s.root.clone()), s.clone());
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    let mut req = Request::new("start_recording", json!({"window_id":"invalid-window"}));
+    req.root = s.root.clone();
+    req.epoch = s.epoch.clone();
+    let error = node.session_op(&s.peer, &req, &tx).await.unwrap_err();
+    assert_eq!(error.downcast_ref::<Fault>().unwrap().code, "SYNC_BLOCKED");
+    let (_signal, progress) = s.recording.simulate();
+    progress.send_modify(|v| {
+        v["state"] = json!("failed");
+        v["error"] = json!("保存失败");
+    });
+    req.op = "recording_status".into();
+    assert_eq!(node.session_op(&s.peer, &req, &tx).await?["state"], "failed");
+    req.op = "stop_recording".into();
+    let error = node.session_op(&s.peer, &req, &tx).await.unwrap_err();
+    assert_eq!(error.downcast_ref::<Fault>().unwrap().code, "RECORDING_FAILED");
+    assert_eq!(s.end(&node, "stop").await?["state"], "closed");
+    drop(node);
+    std::fs::remove_dir_all(home)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_ends_recording_before_waiting_for_calls_and_reports_save_failure() -> Result<()> {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.tmp")
+        .join(new_id());
+    std::fs::create_dir_all(&home)?;
+    let node = Node::new(home.clone(), new_id())?;
+    let s = sample(Disconnect::Timeout);
+    s.state.lock().unwrap().phase = Phase::Ready;
+    let call = s.enter(&Request::new("run", json!({})), true, true)?;
+    let (signal, progress) = s.recording.simulate();
+    let (result, ()) = tokio::join!(s.end(&node, "stop"), async {
+        call.cancel.cancelled().await;
+        signal.try_recv().unwrap();
+        drop(call);
+        progress.send_modify(|v| {
+            v["state"] = json!("failed");
+            v["error"] = json!("保存失败");
+        });
+    });
+    assert_eq!(
+        result.unwrap_err().downcast_ref::<Fault>().unwrap().code,
+        "CLEANUP_FAILED"
+    );
+    assert_eq!(s.status()["state"], "cleanup_failed");
+    drop(node);
+    std::fs::remove_dir_all(home)?;
+    Ok(())
+}

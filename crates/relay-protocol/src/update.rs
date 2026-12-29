@@ -151,5 +151,5 @@ pub fn file_hash(path: &Path) -> Result<String> {
 
 pub fn capabilities() -> Value {
     json!({"major":PROTOCOL_MAJOR,"minor":1,"maintenance":MAINTENANCE,"max_frame":crate::MAX_FRAME,
-        "target":"windows-x86_64","capabilities":["session","run","mirror","mcp","files","file_transfer","desktop","update"]})
+        "target":"windows-x86_64","capabilities":["session","run","mirror","mcp","files","file_transfer","desktop","recording","update"]})
 }

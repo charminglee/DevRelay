@@ -12,6 +12,7 @@ use tokio::sync::{Mutex as Gate, Notify};
 use tokio_util::sync::CancellationToken;
 
 use crate::command;
+use crate::recording::Recording;
 use crate::service::Node;
 
 #[cfg(test)]
@@ -65,6 +66,7 @@ pub struct Session {
     pub root:     String,
     pub epoch:    String,
     pub project:  Project,
+    recording:    Recording,
     state:        Mutex<State>,
     pub gate:     Gate<()>,
     drained:      Notify,
@@ -115,6 +117,7 @@ impl Session {
             services: crate::bridge::Services::default(),
             epoch: new_id(),
             project,
+            recording: Recording::default(),
             gate: Gate::new(()),
             drained: Notify::new(),
             ending: Gate::new(()),
@@ -141,7 +144,7 @@ impl Session {
 
         json!({"epoch":self.epoch,"state":s.phase.name(),"batch":s.batch,"root":self.project.root,
             "remote_workdir":self.project.test.remote_workdir,"active_calls":s.calls.len(),"reason":s.reason,
-            "disconnected":s.lost.is_some(),"idle_s":s.active.elapsed().as_secs()})
+            "disconnected":s.lost.is_some(),"idle_s":s.active.elapsed().as_secs(),"recording":self.recording.active()})
     }
 
     pub fn synced(&self, success: bool, changed: bool) -> u64 {
@@ -197,6 +200,11 @@ impl Session {
                 },
                 _ => None,
             };
+        }
+
+        if self.recording.active() {
+            s.active = now;
+            return None;
         }
 
         (test.idle_timeout != 0 && s.calls.is_empty() && now.duration_since(s.active).as_secs() >= test.idle_timeout)
@@ -325,8 +333,8 @@ impl Session {
 
         // 与 enter 共用状态锁，检查空闲和切换阶段之间不能插入新请求。
         ensure!(
-            !if_idle || (s.calls.is_empty() && s.phase != Phase::Preparing),
-            Fault::new("BUSY", "stop", "项目仍在准备或有调用正在执行，已保留会话")
+            !if_idle || (s.calls.is_empty() && s.phase != Phase::Preparing && !self.recording.active()),
+            Fault::new("BUSY", "stop", "项目仍在准备、执行调用或录屏，已保留会话")
         );
 
         s.phase = Phase::Stopping;
@@ -351,6 +359,12 @@ impl Session {
             return Ok(self.status());
         }
 
+        let recording = if self.recording.active() {
+            self.recording.stop(None).await.map(|_| ())
+        } else {
+            Ok(())
+        };
+
         while !self.state.lock().unwrap().calls.is_empty() {
             self.drained.notified().await;
         }
@@ -363,7 +377,7 @@ impl Session {
 
         let cleanup = self.cleanup().await;
 
-        let phase = if cleanup.is_ok() {
+        let phase = if cleanup.is_ok() && recording.is_ok() {
             Phase::Closed
         } else {
             Phase::CleanupFailed
@@ -379,6 +393,9 @@ impl Session {
             return Err(Fault::new("CLEANUP_FAILED", "after_test", format!("{e:#}")).into());
         }
 
+        if let Err(e) = recording {
+            return Err(Fault::new("CLEANUP_FAILED", "recording", format!("{e:#}")).into());
+        }
         Ok(self.status())
     }
 }
@@ -486,20 +503,41 @@ impl Node {
                 let action = session.enter(r, false, true)?;
 
                 tokio::select! {
-                    result = self.capture.run(r) => result.stage("DESKTOP_UNAVAILABLE", "desktop"),
+                    biased;
                     _ = action.cancel.cancelled() => Err(Fault::new("CANCELLED", "desktop", "已取消截图").into()),
+                    result = self.capture.run(r) => result.stage("DESKTOP_UNAVAILABLE", "desktop"),
                 }
-                .inspect(|result| {
-                    if let Some(error) = result["structuredContent"]["gdi_error"].as_str() {
-                        self.log(&format!(
-                            "{} capture_window {error}，Windows Graphics Capture 成功",
-                            r.id
-                        ));
-                    }
-                })
                 .inspect_err(|error| {
                     self.log(&format!("{} {} {error}", r.id, r.op));
                 })
+            },
+            "start_recording" => {
+                let lock = session.gate.lock().await;
+                let action = session.enter(r, true, true)?;
+                drop(lock);
+                session
+                    .recording
+                    .start(&self.capture, &session.project, &self.home, r, &action.cancel)
+                    .await
+            },
+            "recording_status" => {
+                let _action = session.enter(r, false, true)?;
+                Ok(session.recording.status())
+            },
+            "stop_recording" => {
+                let _action = session.enter(r, false, true)?;
+                let expected = r
+                    .args
+                    .get("recording_id")
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .filter(|id| !id.trim().is_empty())
+                            .context("recording_id 必须为非空字符串")
+                    })
+                    .transpose()
+                    .stage("INVALID_ARGUMENT", "recording")?;
+                session.recording.stop(expected).await
             },
             "heartbeat" => Ok(session.status()),
             "ready" => session.ready(self, r).await,

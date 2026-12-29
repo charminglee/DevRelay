@@ -8,6 +8,7 @@ mod config;
 mod files;
 mod journal;
 mod page;
+mod recording;
 mod service;
 mod session;
 mod sse;
@@ -106,6 +107,9 @@ async fn run(opts: Options) -> Result<()> {
         return update::recover(&home, id);
     }
 
+    // windows-rs 会跨捕获缓存工厂指针。保持进程 MTA，避免捕获线程退出后系统卸载其实现。
+    windows_core::init_mta().context("无法初始化执行端 COM 环境")?;
+
     let config = config::Config::load(&home)?;
 
     let identity = Identity::load(&home)?;
@@ -186,10 +190,6 @@ async fn run(opts: Options) -> Result<()> {
         if let Err(e) = session.end(&node, "shutdown").await {
             node.log(&format!("{} shutdown: {e}", session.epoch));
         }
-    }
-
-    if let Err(e) = node.capture.shutdown().await {
-        node.log(&format!("capture shutdown: {e:#}"));
     }
 
     if let Some(thread) = tray {
