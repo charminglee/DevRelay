@@ -146,9 +146,46 @@ exclude = ["cache/"]
     }
     Invoke-RelaySmokeRpc 'notifications/initialized' @{}
     $tools = (Invoke-RelaySmokeRpc 'tools/list' @{}).tools.name
-    Assert-RelaySmoke ($tools.Count -eq 25 -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
+    Assert-RelaySmoke ($tools.Count -eq 27 -and $tools -contains 'upload_file' -and $tools -contains 'download_file' -and $tools -contains 'call_tool') 'MCP 入口与工具清单'
     $begin = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'begin_test'; arguments = @{ project_root = $project } }
     Assert-RelaySmoke ($begin.structuredContent.reused -and $begin.structuredContent.epoch -eq $session.epoch) 'MCP 复用 CLI 会话'
+    $blob = [byte[]]::new(3MB + 7)
+    [Random]::new(42).NextBytes($blob)
+    [IO.File]::WriteAllBytes("$project\动画.bin", $blob)
+    [IO.File]::WriteAllText("$work\src\main.lua", 'keep')
+    $up = Invoke-RelaySmoke upload '动画.bin'
+    $hash = (Get-FileHash -LiteralPath "$project\动画.bin").Hash
+    Assert-RelaySmoke ($up.success -and $up.verified -and !$up.skipped -and $up.bytes -eq $blob.Length -and
+        $up.remote_path -eq "$work\.tmp\动画.bin" -and (Get-FileHash -LiteralPath $up.remote_path).Hash -eq $hash) '多帧二进制上传与默认路径'
+    $repeat = Invoke-RelaySmokeRpc 'tools/call' @{
+        name = 'upload_file'; arguments = @{ project_root = $project; local_path = "$project\动画.bin" }
+    }
+    Assert-RelaySmoke ($repeat.structuredContent.skipped -and $repeat.structuredContent.blake3 -eq $up.blake3) 'MCP 同内容跳过'
+    $down = Invoke-RelaySmokeRpc 'tools/call' @{
+        name = 'download_file'; arguments = @{ project_root = $project; remote_path = $up.remote_path }
+    }
+    Assert-RelaySmoke ($down.structuredContent.verified -and $down.structuredContent.local_path -eq "$project\.tmp\动画.bin" -and
+        (Get-FileHash -LiteralPath "$project\.tmp\动画.bin").Hash -eq $hash) 'MCP 下载并回读校验'
+    [IO.File]::WriteAllBytes("$project\empty", [byte[]]::new(0))
+    $conflict = & $cli --json --project $project upload empty '.tmp/动画.bin' | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 5 -and $conflict.error.code -eq 'ALREADY_EXISTS' -and
+        (Get-FileHash -LiteralPath $up.remote_path).Hash -eq $hash) '不同内容默认拒绝覆盖'
+    $empty = Invoke-RelaySmoke upload empty '.tmp/动画.bin' --overwrite
+    $received = Invoke-RelaySmoke download '.tmp/动画.bin' "$project\.tmp\动画.bin" --overwrite
+    Assert-RelaySmoke ($empty.verified -and $received.verified -and (Get-Item -LiteralPath $received.local_path).Length -eq 0) '显式覆盖与空文件'
+    foreach ($attempt in @(
+        @('upload','empty','SRC/other'), @('download','.tmp/动画.bin','src/other'),
+        @('upload','empty','../outside'), @('download','.tmp/动画.bin',"$lab\outside"),
+        @('upload','empty','x:stream'), @('download','../outside','out')
+    )) {
+        $denied = & $cli --json --project $project @attempt --overwrite | ConvertFrom-Json
+        Assert-RelaySmoke ($LASTEXITCODE -eq 2 -and $denied.error.code -eq 'INVALID_ARGUMENT') "拒绝写同步目录或越界 $attempt"
+    }
+    New-Item -ItemType Junction -Path "$work\shortcut" -Target $project | Out-Null
+    $denied = & $cli --json --project $project upload empty 'shortcut/leak' | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -ne 0 -and !(Test-Path -LiteralPath "$project\leak")) '拒绝穿过目录联接'
+    Assert-RelaySmoke ([IO.File]::ReadAllText("$work\src\main.lua") -ceq 'keep') '传输不触发目录镜像'
+    [IO.File]::WriteAllText("$work\src\main.lua", 'other')
     $probe = @{ project_root = $project; server = 'fixture'; tool = 'probe' }
     $schema = Invoke-RelaySmokeRpc 'tools/call' @{ name = 'describe_tool'; arguments = $probe }
     Assert-RelaySmoke ($schema.structuredContent.inputSchema.required -contains 'message') '下游 Schema'
@@ -273,6 +310,15 @@ remote_workdir = $(ConvertTo-Json -InputObject $work -Compress)
 before_test = "prepare.ps1"
 after_test = "cleanup.ps1"
 "@
+    $closed = & $cli --json --project $project upload empty | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 4 -and $closed.error.code -eq 'NO_ACTIVE_TEST') '无活动会话时禁止传输'
+    $hooks = Get-Content -LiteralPath "$project\devrelay.toml" -Raw
+    Set-Content -LiteralPath "$project\devrelay.toml" -Value ($hooks.Split('[hooks]')[0])
+    $null = Invoke-RelaySmoke start
+    $standalone = Invoke-RelaySmoke upload empty 'new/folder/empty'
+    Assert-RelaySmoke ($standalone.verified -and (Test-Path -LiteralPath "$work\new\folder\empty")) '无映射会话与创建父目录'
+    $null = Invoke-RelaySmoke stop
+    Set-Content -LiteralPath "$project\devrelay.toml" -Value $hooks
     Set-Content -LiteralPath "$work\prepare.ps1" -Value @(
         'Set-Content -LiteralPath running -Value yes'
         'Start-Sleep -Seconds 10'

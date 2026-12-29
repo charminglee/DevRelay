@@ -174,6 +174,11 @@ impl Node {
 
                 Ok(result)
             },
+            "upload_file" | "download_file" => {
+                let session = self.lookup(peer, request)?;
+                let action = session.enter(request, true, true)?;
+                relay_sync::transfer::node(_input, _tx, &session.project, &self.home, request, &action.cancel).await
+            },
             "preview" | "sync" => self.sync(peer, request, _input, _tx).await,
             _ => self.session_op(peer, request, _tx).await,
         }
@@ -197,7 +202,7 @@ impl Node {
 
         let mutating = matches!(
             req.op.as_str(),
-            "begin" | "ready" | "run" | "call_tool" | "stop" | "stop_if" | "sync" | "update"
+            "begin" | "ready" | "run" | "call_tool" | "stop" | "stop_if" | "sync" | "update" | "upload_file"
         );
 
         if mutating {

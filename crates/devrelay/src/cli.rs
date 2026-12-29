@@ -58,6 +58,20 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// 单次上传项目文件，默认保存到笔记本项目 .tmp 目录
+    Upload {
+        local_path:  PathBuf,
+        remote_path: Option<PathBuf>,
+        #[arg(long)]
+        overwrite:   bool,
+    },
+    /// 单次下载项目文件，默认保存到台式机项目 .tmp 目录
+    Download {
+        remote_path: PathBuf,
+        local_path:  Option<PathBuf>,
+        #[arg(long)]
+        overwrite:   bool,
+    },
     /// 核对两端的受管文件，不写入目标
     Verify {
         #[arg(long)]
@@ -264,6 +278,28 @@ impl Args {
             Command::Status => Request::new("status", json!({})),
             Command::Stats => Request::new("stats", json!({})),
             Command::Start => Request::new("start", json!({})),
+            Command::Upload {
+                local_path,
+                remote_path,
+                overwrite,
+            } => {
+                let mut args = json!({"local_path":local_path,"overwrite":overwrite});
+                if let Some(path) = remote_path {
+                    args["remote_path"] = json!(path);
+                }
+                Request::new("upload_file", args)
+            },
+            Command::Download {
+                local_path,
+                remote_path,
+                overwrite,
+            } => {
+                let mut args = json!({"remote_path":remote_path,"overwrite":overwrite});
+                if let Some(path) = local_path {
+                    args["local_path"] = json!(path);
+                }
+                Request::new("download_file", args)
+            },
             Command::Sync { dry_run } => Request::new("sync", json!({"dry_run":dry_run})),
             Command::Verify {
                 mapping,

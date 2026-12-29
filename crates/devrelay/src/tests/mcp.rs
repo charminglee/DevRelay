@@ -49,11 +49,31 @@ fn schema_enforces_explicit_project_and_foreground_only() {
 }
 
 #[test]
+fn file_transfer_schemas_require_the_correct_source_and_boolean_overwrite() {
+    let tools = catalog().unwrap();
+    for (op, source, target) in [
+        ("upload_file", "local_path", "remote_path"),
+        ("download_file", "remote_path", "local_path"),
+    ] {
+        let validator = &tools[op].validator;
+        let mut args = json!({"project_root":"E:/project"});
+        assert!(!validator.is_valid(&args));
+        args[source] = json!(".tmp/input.bin");
+        assert!(validator.is_valid(&args));
+        args[target] = json!("out/data.bin");
+        args["overwrite"] = json!(true);
+        assert!(validator.is_valid(&args));
+        args["overwrite"] = json!("false");
+        assert!(!validator.is_valid(&args));
+    }
+}
+
+#[test]
 
 fn conditional_stop_cannot_be_mistaken_for_plain_stop() {
     let tools = catalog().unwrap();
 
-    assert_eq!(tools.len(), 25);
+    assert_eq!(tools.len(), 27);
 
     assert!(
         !tools["verify"]

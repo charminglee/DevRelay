@@ -42,6 +42,7 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
                     "type":"array","minItems":1,"maxItems":16,"items":{"oneOf":reads}
                 }),
                 "timeout_s" if name == "call_tool" => json!({"type":"integer","minimum":1,"maximum":3600}),
+                "overwrite" => json!({"type":"boolean","default":false,"description":"允许替换内容不同的目标文件"}),
                 "dry_run" | "map_paths" | "if_idle" | "wait" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":500}),
                 "timeout_s" | "line_count" | "start_line" => {
@@ -157,6 +158,16 @@ pub fn catalog() -> Result<BTreeMap<&'static str, Definition>> {
         &["dry_run?"],
     )?;
 
+    add(
+        "upload_file",
+        "在就绪会话中单次上传项目文件，默认保存到笔记本项目 .tmp。禁止写同步目录，仅返回校验和路径等元数据。",
+        &["local_path", "remote_path?", "overwrite?"],
+    )?;
+    add(
+        "download_file",
+        "在就绪会话中单次下载远程项目文件，默认保存到台式机项目 .tmp。禁止写同步目录，仅返回校验和路径等元数据。",
+        &["remote_path", "local_path?", "overwrite?"],
+    )?;
     add(
         "run",
         "同步后在笔记本执行一次命令并等待结束。程序名与独立参数分开传入。",

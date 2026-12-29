@@ -2,6 +2,7 @@ mod fs;
 mod index;
 mod scan;
 mod stage;
+pub mod transfer;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

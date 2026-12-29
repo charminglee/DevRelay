@@ -663,7 +663,11 @@ impl Controller {
 
         let dispatch = Instant::now();
 
-        let result = forward(channel.clone(), &r, &output, cancel).await;
+        let result = if matches!(r.op.as_str(), "upload_file" | "download_file") {
+            relay_sync::transfer::client(channel.clone(), &active.project, &self.home, &r, &cancel).await
+        } else {
+            forward(channel.clone(), &r, &output, cancel).await
+        };
 
         timing.forward_ms = dispatch.elapsed().as_millis() as u64;
 

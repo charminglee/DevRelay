@@ -2117,8 +2117,12 @@ dependencies = [
  "ignore",
  "rayon",
  "relay-core",
+ "relay-protocol",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
+ "tonic",
  "windows-sys 0.61.2",
 ]
 
