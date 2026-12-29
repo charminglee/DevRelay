@@ -84,6 +84,10 @@ try {
 3. 需要 Agent 自动遵循流程时，将源码仓库中的 `skills/devrelay-testing` 目录作为本地 Skill 导入台式机的技能库。安装前检查同名项，避免覆盖个人配置。详见 [Skill 原文](skills/devrelay-testing/SKILL.md)。
 4. 在台式机项目上下文说“用笔记本测试这个项目”。调用顺序为 `get_status → sync(dry_run) → begin_test → list_servers → list_tools → describe_tool → call_tool → end_test`。项目工具传台式机绝对 `project_root`。所有远程终端指令从 `devrelay run` 或对应 MCP `run` 进入。一次调用失败不会自动改在台式机运行。
 
+### 单次收发项目文件
+
+会话就绪后，用 `devrelay upload .tmp/tracks.npz` 发送临时输入，用 `devrelay download .tmp/result.json` 取回测试结果。省略目标时写入接收端项目的 `.tmp`，保留源文件名。MCP 对应 `upload_file` 和 `download_file`。两端均需支持单文件传输。详见[参数与覆盖规则](docs/CLI与MCP接口.md#单次收发项目文件)。
+
 ### 在终端复查一次测试
 
 在已开始的项目中，可以从 CLI 查询与 MCP 相同的下游工具。先用 `tools servers` 查看实际服务名，再以返回的 Schema 为准构造参数。示例中的服务名和日志路径需要按项目调整。

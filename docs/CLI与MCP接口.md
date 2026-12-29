@@ -2,11 +2,11 @@
 
 [返回技术架构](技术架构.md) · [配置与同步](配置与同步.md) · [通信协议与会话](通信协议与会话.md)
 
-本页对应 v0.2.0 的命令与 25 个 MCP 工具。台式机既有的本地终端和游戏 MCP 保持原样。接入步骤和实测覆盖见[快速入门](../README.md)与[联测记录](联测记录.md)。
+本页对应 v0.2.0 的命令与 27 个 MCP 工具。台式机既有的本地终端和游戏 MCP 保持原样。接入步骤和实测覆盖见[快速入门](../README.md)与[联测记录](联测记录.md)。
 
 ## 1. CLI
 
-所有命令示例在台式机的 pwsh 中输入，假定 `devrelay` 已加入 PATH。用 `devrelay --version` 检查本地 CLI 版本。项目命令默认从当前目录向上查找 `devrelay.toml`，也可在子命令前传 `--project <绝对目录>`。设备命令用 `--device <别名>` 指定，未传时取生效配置。运行中的项目不允许通过参数临时换机。`run`、普通 `sync`、`observe` 和除 `tools servers` 外的游戏工具命令要求存在活动项目，未开始时返回 `NO_ACTIVE_TEST`。
+所有命令示例在台式机的 pwsh 中输入，假定 `devrelay` 已加入 PATH。用 `devrelay --version` 检查本地 CLI 版本。项目命令默认从当前目录向上查找 `devrelay.toml`，也可在子命令前传 `--project <绝对目录>`。设备命令用 `--device <别名>` 指定，未传时取生效配置。运行中的项目不允许通过参数临时换机。`run`、普通 `sync`、`upload`、`download`、`observe` 和除 `tools servers` 外的游戏工具命令要求存在活动项目，未开始时返回 `NO_ACTIVE_TEST`。
 
 | 命令 | 输入及含义 | 成功时返回 |
 | --- | --- | --- |
@@ -18,6 +18,8 @@
 | `devrelay sync --dry-run` | 无活动会话也允许，读取映射与两端清单，不启动钩子或写入目标 | `plans` 按映射列出发送、创建、删除、改名和保护项，另附数量与计划字节数 |
 | `devrelay verify [--mapping 名称] [--path 远程目录] [--relative 子目录]` | 只读完整核对受管文件，可同时核对编辑器实际目录 | `ok`、`totals`、`plans` 和可选的 `path_check` |
 | `devrelay start` | 创建或复用项目会话 | `epoch`、`state`、`reused`、`remote_workdir`、`batch` |
+| `devrelay upload <local_path> [remote_path] [--overwrite]` | 上传单个项目文件 | 两端绝对路径、长度、摘要、校验结果、跳过标记和耗时 |
+| `devrelay download <remote_path> [local_path] [--overwrite]` | 下载单个项目文件 | 同上传 |
 | `devrelay sync` | 活动项目手动完整核对并增量覆盖 | 批次、差异计数、实际传输字节、耗时 |
 | `devrelay run [--timeout 秒] [--raw-paths] [--] 程序 [参数…]` | 在 Node 工作目录同步执行 | 标准输出、错误输出及原始退出码 |
 | `devrelay tools servers` | 查询配对设备注册的 MCP 服务 | 分页服务清单 |
@@ -80,6 +82,20 @@ devrelay --json tools call ugcaskq ue_pie --args '{"action":"status"}'
 - 从 `structuredContent` 读取状态。缺失或为 null 时可接收唯一一段 `text` 类型的 JSON 正文。只有 `status="pending"`、`next.kind="call"`、`next.tool` 与原工具相同且 `next.arguments.action="wait"` 时，才把 `next.arguments` 传给原服务的原工具。若 `next.server` 存在，必须与原服务相同。每次等待使用新的请求号，并绑定原项目和代次。
 - `isError=true`、正文含错误、`outcome="unknown"`、`partial` 或不符合等待条件时立即返回。若有 `alert`，须满足 `system="available"`、`blocking=false`，且 `guidance` 为空或为 `continue`。不会代为确认弹窗、执行其他动作或重发原操作。
 - `--timeout` 或 `timeout_s` 仅在启用等待时可用，范围 1 至 3600 秒，默认 180 秒。时限从首次响应后起算，最多再发 120 次等待。达到时限或次数上限时保留最后的 `pending`，`_meta["devrelay/wait"]` 附 `reason`（`timeout` 或 `limit`）和 `attempts`。取消在途等待可能另需短暂收尾。原操作仍可能在游戏中执行，请核对状态后再决定后续操作。
+
+### 单次收发项目文件
+
+要求两端均支持 `file_transfer` 且项目处于 `ready`。无需配置映射。操作不启动镜像、不改变同步批次、不创建监听，也不会删除目标目录的其他文件。
+
+```powershell
+devrelay --json upload .tmp/tracks.npz
+devrelay --json download .tmp/result.json .tmp/review/result.json
+```
+
+- `local_path` 相对台式机项目根，`remote_path` 相对笔记本的 `test.remote_workdir`。也可传各自根目录内的绝对路径。仅收发单个普通文件，拒绝上级路径、链接、目录联接、设备名和数据流。省略目标时使用接收端的 `.tmp/<源文件名>`，自动创建父目录。
+- 目标必须在接收端所有 `sync=true` 映射之外，含排除项。映射覆盖整个项目时需先调整映射范围。内容相同会跳过文件数据传输。内容不同默认返回 `ALREADY_EXISTS`，仅明确需要替换时传 `--overwrite` 或 `overwrite=true`。传输期间检测到目标内容改变则返回 `TARGET_CHANGED`。
+- 复用会话连接，每块至多 256 KiB。接收端先写同目录临时文件，回读校验长度和 BLAKE3，再原子移动到目标。校验失败返回 `VERIFY_FAILED`。上传发出提交后若失去确认，返回 `OUTCOME_UNKNOWN`，先核对目标再决定是否重试。
+- 成功结果含 `success`、`local_path`、`remote_path`、`bytes`（源文件大小）、`blake3`、`duration_ms`、`verified` 和 `skipped`。MCP 只返回元数据，文件内容不经过模型。校验仅确认字节一致，资源格式和编辑器回存需另行验证。
 
 ### 核对镜像与编辑器目录
 
@@ -151,6 +167,8 @@ Magpie 只增加一个启动命令 `devrelay mcp`。台式机前端是 MCP Serve
 | `get_status` | `project_root` 可省略，`device?: string` | 在线、版本、资源、项目与同步状态。查询不刷新空闲计时 |
 | `stats` | 无 | 当前控制进程里最近一轮项目会话的累计值、耗时分布和明细 |
 | `verify` | `mapping?: string`、`path?: string`、`relative?: string` | 只读核对文件与可选的实际目录。出现差异时检查 `ok=false` 和 `plans` |
+| `upload_file` | `local_path: string`、`remote_path?: string`、`overwrite?: boolean` | 单次上传到笔记本，返回校验结果和文件元数据 |
+| `download_file` | `remote_path: string`、`local_path?: string`、`overwrite?: boolean` | 单次下载到台式机，返回同上 |
 | `sync` | `dry_run?: boolean` | 实际同步或无写入预览，与 CLI 共用计划 |
 | `run` | `program: string`、`args: string[]`、`timeout_s?: integer`、`map_paths?: boolean` | 与 CLI 同一执行器。完成时返回 `exit_code`、`stdout`、`stderr`、`duration_ms` 和截断标记 |
 | `list_servers` | `project_root` 可省略，`device?: string` | 注册名、传输方式、作用域、状态、最近错误。不启动服务，不返回凭据 |

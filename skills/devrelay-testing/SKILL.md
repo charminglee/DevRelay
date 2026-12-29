@@ -19,6 +19,7 @@ description: 仅当用户明确要求把这次测试放到笔记本、通过 Dev
 - 远程终端操作只通过 `devrelay run <程序> [参数...]` 或 MCP `run`。程序和参数数组分开传。仅同步等待，按原始退出码判断，注意截断标记。需要 PowerShell 时显式传 `pwsh -NoProfile -NonInteractive -Command` 和单个脚本参数。
 - 游戏 MCP 走 `list_servers → list_tools → describe_tool → call_tool`。按实际 Schema 构造 `server`、`tool`、`arguments`，保留项目根。没有 `remote_mcdk`、`remote_ugcaskq`。不要调用台式机同名游戏服务。
 - 保存后可以直接执行。DevRelay 等待本批同步完成。必要时手动 `sync`。核对磁盘文件和游戏中实际加载的版本，不能仅凭批次号判定热更成功。
+- 就绪会话内单次收发临时输入和结果，优先用 `upload_file(project_root, local_path, remote_path?)` 或 `download_file(project_root, remote_path, local_path?)`。省略目标写入接收端项目的 `.tmp/`。目标须在同步映射外。确认替换时才传 `overwrite=true`，核对 `verified`、`bytes`、`skipped`。工具缺失时检查两端版本和 MCP 工具列表，避免手工分段传十六进制内容。
 - 文件工具默认使用笔记本路径。传台式机路径时同时传 `path_origin="local"`。先用 `search_content` 按字面值找线索，再用 `read_file` 按行读上下文。结果未完时继续 `next_line` 或 `next_cursor`。窗口与截图只在获得对应授权后使用。
 - 遇到 `SYNC_BLOCKED`，看具体路径、占用、排除与权限。受阻期间仍可读取日志。连接失败先重连再查状态。遇到 `OUTCOME_UNKNOWN`，先查远端日志、游戏状态或可观测副作用，不能盲目补发。区分协议失败、业务 `isError`、`pending` 和实际断言失败。
 
