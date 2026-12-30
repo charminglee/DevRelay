@@ -149,6 +149,7 @@ async fn run(opts: Options) -> Result<()> {
     }
 
     tokio::spawn(node.clone().reap());
+    tokio::spawn(node.clone().reap_updates());
 
     let gate = node.clone();
 

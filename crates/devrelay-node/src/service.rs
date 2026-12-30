@@ -145,7 +145,7 @@ impl Node {
                 Ok(json!({"revoked":true}))
             },
             "list_servers" => self.registered(peer, request),
-            "update_status" => self.update_status(),
+            "update_status" => self.update_status().await,
             "update" => self.update(peer, request, _input, _tx).await,
             "begin" => {
                 let gate = self.maintenance.switching.lock().unwrap();

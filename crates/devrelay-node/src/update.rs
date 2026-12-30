@@ -1,10 +1,11 @@
+use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::net::SocketAddr;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
@@ -21,7 +22,18 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::service::Node;
 
+#[cfg(test)]
+#[path = "tests/update.rs"]
+mod tests;
+
 pub const PRODUCT: &str = concat!("DevRelayNode/win-x64/v1/", env!("CARGO_PKG_VERSION"), "/");
+
+const PREFIX: &str = ".devrelay-update-";
+
+enum Cleanup {
+    Done,
+    Busy(String),
+}
 
 #[derive(Default)]
 
@@ -50,13 +62,100 @@ struct Plan {
     mode:     Mode,
 }
 
-fn folder(id: &str) -> Result<String> {
-    ensure!(
-        id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
-        "更新标识不合法"
-    );
+fn valid_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
 
-    Ok(format!(".devrelay-update-{id}"))
+fn folder(id: &str) -> Result<String> {
+    ensure!(valid_id(id), "更新标识不合法");
+    Ok(format!("{PREFIX}{id}"))
+}
+
+fn folder_id(name: &OsStr) -> Option<&str> {
+    let id = name.to_str()?.strip_prefix(PREFIX)?;
+    valid_id(id).then_some(id)
+}
+
+fn install_dir() -> Result<Option<PathBuf>> {
+    let exe = std::env::current_exe()?;
+    if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(NAME)) {
+        return Ok(None);
+    }
+    Ok(exe.parent().map(Path::to_path_buf))
+}
+
+fn remove_folder(dir: &Path) -> Result<()> {
+    let meta = match fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        ensure!(
+            !kind.is_symlink() && kind.is_file(),
+            "更新临时目录包含非文件项 {}",
+            entry.path().display()
+        );
+        match fs::remove_file(entry.path()) {
+            Ok(()) => {},
+            Err(e) if e.kind() == ErrorKind::NotFound => {},
+            Err(e) => return Err(e.into()),
+        }
+    }
+    match fs::remove_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn cleanup_dir(install_dir: &Path, home: &Path, switching: &Mutex<bool>) -> Result<Cleanup> {
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(install_dir)? {
+        let entry = entry?;
+        if let Some(id) = folder_id(&entry.file_name()) {
+            dirs.push((id.to_owned(), entry.path()));
+        }
+    }
+    if dirs.is_empty() || *switching.lock().unwrap() {
+        return Ok(Cleanup::Done);
+    }
+    let _gate = match storage::lock(&home.join("update.lock")) {
+        Ok(gate) => gate,
+        Err(e) => return Ok(Cleanup::Busy(e.to_string())),
+    };
+    if *switching.lock().unwrap() {
+        return Ok(Cleanup::Done);
+    }
+    let active = pending(home)?;
+    let last_state = last(home)?;
+    let rollback_failed = (last_state["state"] == "rollback_failed")
+        .then(|| last_state["id"].as_str())
+        .flatten();
+    let mut busy = None;
+    for (id, dir) in dirs {
+        if active.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&id))
+            || rollback_failed.is_some_and(|p| p.eq_ignore_ascii_case(&id))
+        {
+            continue;
+        }
+        if let Err(e) = remove_folder(&dir) {
+            busy = Some(format!("{}: {e:#}", dir.display()));
+        }
+    }
+    Ok(match busy {
+        Some(reason) => Cleanup::Busy(reason),
+        None => Cleanup::Done,
+    })
 }
 
 fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
@@ -213,7 +312,50 @@ impl Node {
         Ok(info)
     }
 
-    pub fn update_status(&self) -> Result<Value> {
+    async fn sweep_updates(&self, attempts: usize, interval: Duration) {
+        let dir = match install_dir() {
+            Ok(Some(dir)) => dir,
+            Ok(None) => return,
+            Err(e) => {
+                self.log(&format!("update cleanup: {e:#}"));
+                return;
+            },
+        };
+        let mut last_busy = None;
+        for _ in 0..attempts {
+            match cleanup_dir(&dir, &self.home, &self.maintenance.switching) {
+                Ok(Cleanup::Done) => return,
+                Ok(Cleanup::Busy(reason)) => last_busy = Some(reason),
+                Err(e) => {
+                    self.log(&format!("update cleanup: {e:#}"));
+                    return;
+                },
+            }
+            tokio::select! {
+                _ = self.shutdown.cancelled() => return,
+                _ = sleep(interval) => {},
+            }
+        }
+        if let Some(reason) = last_busy {
+            self.log(&format!("update cleanup: {reason}"));
+        }
+    }
+
+    pub async fn reap_updates(self: Arc<Self>) {
+        self.sweep_updates(100, Duration::from_millis(200)).await;
+    }
+
+    pub async fn update_status(&self) -> Result<Value> {
+        let current_pending = pending(&self.home)?;
+        let last_state = last(&self.home)?;
+        let finishing = matches!(
+            last_state["state"].as_str(),
+            Some("succeeded" | "rolled_back" | "failed")
+        ) && current_pending.as_deref() == last_state["id"].as_str();
+        if current_pending.is_none() || finishing {
+            self.sweep_updates(20, Duration::from_millis(100)).await;
+        }
+
         let mut info = self.version()?;
 
         let digest = match self.maintenance.hash.get() {
@@ -363,11 +505,7 @@ impl Node {
             })();
 
             if result.is_err() {
-                for name in ["previous.exe", "candidate.exe", "plan.json"] {
-                    let _ = fs::remove_file(dir.join(name));
-                }
-
-                let _ = fs::remove_dir(&dir);
+                let _ = remove_folder(&dir);
             }
 
             result

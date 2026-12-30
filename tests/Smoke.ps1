@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 param(
     [ValidateSet('debug', 'release')]
     [string]$Build = 'debug',
@@ -91,6 +91,23 @@ scope = "project"
     Set-Content -LiteralPath "$lab\DevRelayNode.json" -Value '{}'
     $invalid = & $cli --json update-node --package $exe | ConvertFrom-Json
     Assert-RelaySmoke ($LASTEXITCODE -ne 0 -and $invalid.error.code -eq 'INVALID_PACKAGE') '拒绝损坏的旧版清单'
+    Remove-Item -LiteralPath "$lab\DevRelayNode.json"
+    $staleUpdate = "$lab\.devrelay-update-0e22a61d38554f548fb76a70f5ec3149"
+    [IO.Directory]::CreateDirectory($staleUpdate) | Out-Null
+    Set-Content -LiteralPath "$staleUpdate\plan.json" -Value '{}'
+    Copy-Item -LiteralPath $exe -Destination "$staleUpdate\previous.exe"
+    [IO.Directory]::CreateDirectory("$lab\pkg") | Out-Null
+    $candidateExe = "$lab\pkg\DevRelayNode.exe"
+    [IO.File]::WriteAllBytes($candidateExe, ([IO.File]::ReadAllBytes($exe) + [byte[]]@(0, 0, 0, 0)))
+    $candidateHash = (Get-FileHash -LiteralPath $candidateExe).Hash
+    $upgraded = & $cli --json update-node --package $candidateExe | ConvertFrom-Json
+    Assert-RelaySmoke ($LASTEXITCODE -eq 0 -and $upgraded.state -eq 'succeeded' -and
+        (Get-FileHash -LiteralPath $exe).Hash -eq $candidateHash -and
+        @(Get-ChildItem -LiteralPath $lab -Force -Filter '.devrelay-update-*').Count -eq 0) '推送更新后自动清理临时目录'
+    Assert-RelaySmoke ($node.WaitForExit(5000)) '旧执行端进程在更新后退出'
+    $node.Dispose()
+    $node = @(Get-Process -Name DevRelayNode -ErrorAction SilentlyContinue | Where-Object Path -EQ $exe)[0]
+    Assert-RelaySmoke ($null -ne $node -and !$node.HasExited) '新执行端进程接管服务'
     $config = @"
 version = 1
 device = "smoke"
@@ -382,6 +399,8 @@ after_test = "cleanup.ps1"
         $node.WaitForExit()
         $node.Dispose()
     }
+    Get-Process -Name DevRelayNode -ErrorAction SilentlyContinue |
+        Where-Object Path -EQ $exe | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     Get-Process -Name DevRelay -ErrorAction SilentlyContinue |
         Where-Object Path -EQ $cli | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     if (Test-Path -LiteralPath $lab) {
